@@ -24,8 +24,11 @@ The app runs at
   and shows `soft mode enabled` beside Climbs. Sign in without `soft ` to turn it off.
 - Sign in with `blind NAME` to use dark green start holds and orange footholds.
   This keeps the same profile and persists on that browser. Combine it with
-  `soft` in either order (for example, `blind soft Sheafy`), or sign in without
+  `soft` and `dark` in any order (for example, `blind soft dark Sheafy`), or sign in without
   `blind ` to return to the standard colors.
+- Sign in with `dark NAME` (for example, `dark Sheafy`) to use the dark theme.
+  Like soft mode, it uses the same NAME profile and persists on that browser;
+  every other login uses the light theme. Combine both as `soft dark NAME`.
 - Log a send with a proposed grade and rating.
 - View consensus grades and community ratings from send entries.
 - Per-climb logbook with each climber's grade and stars.
@@ -104,7 +107,8 @@ The Cloudflare Vite plugin supplies local versions of the bindings declared in
 Local Wrangler and Miniflare state is kept in the ignored `.wrangler/`
 directory. A fresh D1 schema is initialized on the first app-data request. If
 no wall photo has been uploaded locally, the app falls back to
-`public/wall-prototype.png`.
+`public/wall-default.webp`, the display copy of the live wall photo traced in
+`data/wall-layouts/2026-10-live-wall.json`. Replace it after a wall reset.
 
 The fresh local database contains no climbs, and the bundled demo list is
 empty. To populate it through the UI, create the `Admin` profile, configure the

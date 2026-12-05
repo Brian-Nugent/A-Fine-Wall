@@ -1,7 +1,7 @@
 export const USER_PROFILE_KEY = "a-fine-wall:user-profile:v1";
 export const USER_PROFILE_COOKIE_KEY = "a-fine-wall-user-profile-v1";
 export const MAX_USER_NAME_LENGTH = 50;
-export const MAX_USER_LOGIN_LENGTH = MAX_USER_NAME_LENGTH + "soft blind ".length;
+export const MAX_USER_LOGIN_LENGTH = MAX_USER_NAME_LENGTH + "soft dark blind ".length;
 
 const profileIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 
@@ -11,6 +11,7 @@ export type UserProfile = {
   // Preferences for this browser, never part of the shared identity.
   softMode?: boolean;
   blindMode?: boolean;
+  darkMode?: boolean;
 };
 
 type StorageReader = {
@@ -33,32 +34,45 @@ export function normalizeUserName(value: unknown): string | null {
     : null;
 }
 
-export function parseUserLogin(value: unknown): { name: string; softMode: boolean; blindMode: boolean } | null {
+export function parseUserLogin(
+  value: unknown,
+): { name: string; softMode: boolean; darkMode: boolean; blindMode: boolean } | null {
   if (typeof value !== "string" || hasUnsafeNameCharacter(value)) return null;
   let input = value.trim().replace(/\s+/g, " ");
   let softMode = false;
+  let darkMode = false;
   let blindMode = false;
-  let modifier: RegExpExecArray | null;
-  while ((modifier = /^(soft|blind)(?: |$)/i.exec(input))) {
-    if (modifier[1].toLowerCase() === "soft") softMode = true;
-    else blindMode = true;
+  // Each mode prefix may appear once, in any order.
+  for (;;) {
+    const modifier = /^(soft|dark|blind)(?: |$)/i.exec(input);
+    if (!modifier) break;
+    const prefix = modifier[1].toLowerCase();
+    if (prefix === "soft" && !softMode) softMode = true;
+    else if (prefix === "dark" && !darkMode) darkMode = true;
+    else if (prefix === "blind" && !blindMode) blindMode = true;
+    else break;
     input = input.slice(modifier[0].length);
   }
   const name = normalizeUserName(input);
-  return name ? { name, softMode, blindMode } : null;
+  return name ? { name, softMode, darkMode, blindMode } : null;
+}
+
+/** Session-only mode flags carried alongside the shared identity. */
+export function sessionModes(value: { softMode?: unknown; darkMode?: unknown; blindMode?: unknown }) {
+  return {
+    ...(value.softMode === true ? { softMode: true } : {}),
+    ...(value.darkMode === true ? { darkMode: true } : {}),
+    ...(value.blindMode === true ? { blindMode: true } : {}),
+  };
 }
 
 export function formatUserLogin(profile: UserProfile) {
-  return `${profile.softMode ? "soft " : ""}${profile.blindMode ? "blind " : ""}${profile.name}`;
+  return `${profile.softMode ? "soft " : ""}${profile.darkMode ? "dark " : ""}${profile.blindMode ? "blind " : ""}${profile.name}`;
 }
 
-/** Refresh shared identity details without losing this browser's preferences. */
+/** Refresh shared identity details without losing this session's mode preferences. */
 export function refreshUserProfile(profile: UserProfile, session: UserProfile): UserProfile {
-  return {
-    id: profile.id, name: profile.name,
-    ...(session.softMode === true ? { softMode: true } : {}),
-    ...(session.blindMode === true ? { blindMode: true } : {}),
-  };
+  return { id: profile.id, name: profile.name, ...sessionModes(session) };
 }
 
 function hasUnsafeNameCharacter(value: string) {
@@ -90,11 +104,7 @@ export function parseUserProfile(raw: string | null): UserProfile | null {
     const name = normalizeUserName(profile.name);
     if (!isProfileId(profile.id) || !name) return null;
 
-    return {
-      id: profile.id, name,
-      ...(profile.softMode === true ? { softMode: true } : {}),
-      ...(profile.blindMode === true ? { blindMode: true } : {}),
-    };
+    return { id: profile.id, name, ...sessionModes(profile) };
   } catch {
     return null;
   }

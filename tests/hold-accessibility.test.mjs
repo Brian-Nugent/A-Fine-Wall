@@ -70,13 +70,16 @@ test("saved climb descriptions use the viewer's palette regardless of who set th
 
 test("blind login accepts a separate case-insensitive prefix and combines with soft in either order", () => {
   for (const input of ["blind Tony Pep", "  BLIND   Tony Pep  "]) {
-    assert.deepEqual(parseUserLogin(input), { name: "Tony Pep", softMode: false, blindMode: true });
+    assert.deepEqual(parseUserLogin(input), { name: "Tony Pep", softMode: false, blindMode: true, darkMode: false });
   }
   for (const input of ["blind soft Tony Pep", "SoFt BlInD Tony Pep"]) {
-    assert.deepEqual(parseUserLogin(input), { name: "Tony Pep", softMode: true, blindMode: true });
+    assert.deepEqual(parseUserLogin(input), { name: "Tony Pep", softMode: true, blindMode: true, darkMode: false });
   }
-  assert.deepEqual(parseUserLogin("Blindness"), { name: "Blindness", softMode: false, blindMode: false });
-  const longest = `soft blind ${"x".repeat(MAX_USER_NAME_LENGTH)}`;
+  for (const modes of ["blind soft dark", "blind dark soft", "soft blind dark", "soft dark blind", "dark blind soft", "dark soft blind"]) {
+    assert.deepEqual(parseUserLogin(`${modes} Tony Pep`), { name: "Tony Pep", softMode: true, blindMode: true, darkMode: true });
+  }
+  assert.deepEqual(parseUserLogin("Blindness"), { name: "Blindness", softMode: false, blindMode: false, darkMode: false });
+  const longest = `soft dark blind ${"x".repeat(MAX_USER_NAME_LENGTH)}`;
   assert.equal(longest.length, MAX_USER_LOGIN_LENGTH);
   assert.equal(parseUserLogin(longest).name.length, MAX_USER_NAME_LENGTH);
   for (const input of ["blind", "soft blind", "blind soft", "blind You", "blind Bad\nName", "blind Bad\u200bName", `blind ${"x".repeat(51)}`]) {
@@ -87,7 +90,7 @@ test("blind login accepts a separate case-insensitive prefix and combines with s
 test("blind mode persists through storage, cookies, profile refresh, and editing the login", () => {
   const values = new Map();
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
-  for (const session of [blindTony, { ...blindTony, softMode: true }]) {
+  for (const session of [blindTony, { ...blindTony, softMode: true }, { ...blindTony, darkMode: true }, { ...blindTony, softMode: true, darkMode: true }]) {
     persistUserProfile(storage, session);
     assert.deepEqual(readUserProfile(storage), session);
     assert.deepEqual(parseUserProfileCookie(`${USER_PROFILE_COOKIE_KEY}=${serializeUserProfileCookie(session)}`), session);
@@ -97,6 +100,7 @@ test("blind mode persists through storage, cookies, profile refresh, and editing
     assert.equal(login.name, session.name);
     assert.equal(login.blindMode, true);
     assert.equal(login.softMode, session.softMode === true);
+    assert.equal(login.darkMode, session.darkMode === true);
   }
   assert.deepEqual(refreshUserProfile(blindTony, tony), tony);
   for (const blindMode of [false, "true", 1]) {
@@ -107,7 +111,7 @@ test("blind mode persists through storage, cookies, profile refresh, and editing
 test("login API client keeps blind mode while profile reads stay independent of browser preferences", async () => {
   const originalFetch = globalThis.fetch;
   try {
-    for (const session of [blindTony, { ...blindTony, softMode: true }]) {
+    for (const session of [blindTony, { ...blindTony, softMode: true }, { ...blindTony, darkMode: true }, { ...blindTony, softMode: true, darkMode: true }]) {
       const login = formatUserLogin(session);
       globalThis.fetch = async (_url, options) => {
         if (options.method === "POST") {

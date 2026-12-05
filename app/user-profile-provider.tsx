@@ -25,6 +25,7 @@ import {
   serializeUserProfileCookie,
   type UserProfile,
 } from "./user-profile";
+import { THEME_COLORS, themeForProfile, type Theme } from "./theme-preference";
 
 type UserProfileContextValue = {
   profile: UserProfile | null;
@@ -34,6 +35,12 @@ type UserProfileContextValue = {
 
 const UserProfileContext = createContext<UserProfileContextValue | null>(null);
 const USER_PROFILE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+    meta.content = THEME_COLORS[theme];
+  });
+}
 
 function syncUserProfileCookie(profile: UserProfile | null) {
   try {
@@ -117,7 +124,8 @@ export default function UserProfileProvider({
             current?.id === refreshedProfile.id &&
             current.name === refreshedProfile.name &&
             current.softMode === refreshedProfile.softMode &&
-            current.blindMode === refreshedProfile.blindMode
+            current.blindMode === refreshedProfile.blindMode &&
+            current.darkMode === refreshedProfile.darkMode
               ? current
               : refreshedProfile,
           );
@@ -138,7 +146,7 @@ export default function UserProfileProvider({
 
     function handleStorage(event: StorageEvent) {
       if (event.key !== USER_PROFILE_KEY) return;
-      let nextProfile: UserProfile | null = null;
+      let nextProfile: UserProfile | null;
       try {
         nextProfile = readUserProfile(window.localStorage);
       } catch {
@@ -157,6 +165,11 @@ export default function UserProfileProvider({
       window.removeEventListener("storage", handleStorage);
     };
   }, [initialProfile]);
+
+  const theme = themeForProfile(profile);
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     if (status !== "ready" || (profile && !isEditing)) return;
