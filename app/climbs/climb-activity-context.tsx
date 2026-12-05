@@ -108,10 +108,12 @@ export function useClimbActivity() {
 export function ClimbDetailGrade({
   grade,
   className,
+  isDraft,
 }: {
   grade: string;
   className?: string;
+  isDraft?: boolean;
 }) {
   const { activity, gradesVisible } = useClimbActivity();
-  return <GradeBadge grade={grade} hasSends={(activity?.ratingCount ?? 0) > 0} revealed={gradesVisible} className={className} />;
+  return <GradeBadge grade={grade} hasSends={(activity?.ratingCount ?? 0) > 0} revealed={gradesVisible} className={className} isDraft={isDraft} />;
 }

@@ -8,15 +8,24 @@ The app runs at
 ## Features
 
 - Set and edit climbs against preset spots on the photo of the board.
+- Choose **Save as Draft** at the bottom of the climb details form to keep a
+  climb visible only to your profile. Your drafts appear alongside published
+  climbs with a **DRAFT** label instead of a grade. Use **Show only my drafts**
+  in Filter to find them, then edit a draft and choose **Publish Climb** when ready.
 - Browse and filter by difficulty color, sends, community rating, holds, setter,
   and Rocko approval.
 - Use the left and right arrows on the wall photo to browse climbs in the
   current search and filter order.
+- Return from a climb to its place in the list, keeping the current search.
 - See green (V0–V4), yellow (V5–V7), or red (V8+) grade ovals before sending.
   Exact climb and logbook grades appear after the active user logs a send, or
   immediately when the user signs in with `soft NAME` (for example, `soft Sheafy`).
   Soft mode uses the same NAME profile and send history, persists on that browser,
   and shows `soft mode enabled` beside Climbs. Sign in without `soft ` to turn it off.
+- Sign in with `blind NAME` to use dark green start holds and orange footholds.
+  This keeps the same profile and persists on that browser. Combine it with
+  `soft` and `dark` in any order (for example, `blind soft dark Sheafy`), or sign in without
+  `blind ` to return to the standard colors.
 - Sign in with `dark NAME` (for example, `dark Sheafy`) to use the dark theme.
   Like soft mode, it uses the same NAME profile and persists on that browser;
   every other login uses the light theme. Combine both as `soft dark NAME`.

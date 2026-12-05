@@ -1,4 +1,5 @@
 import { isSavedClimb, type SavedClimb } from "./saved-climbs";
+import { ACTIVE_USER_PROFILE_HEADER } from "../user-access";
 
 export const CLIMBS_ENDPOINT = "/api/climbs";
 
@@ -30,10 +31,11 @@ function parseClimbsPayload(value: unknown): SavedClimb[] | null {
   return Array.isArray(climbs) && climbs.every(isSavedClimb) ? climbs : null;
 }
 
-export async function loadClimbs(signal?: AbortSignal) {
+export async function loadClimbs(signal?: AbortSignal, profileId?: string) {
   const response = await fetch(CLIMBS_ENDPOINT, {
     cache: "no-store",
     signal,
+    ...(profileId ? { headers: { [ACTIVE_USER_PROFILE_HEADER]: profileId } } : {}),
   });
   if (!response.ok) throw new Error("Climbs could not be loaded.");
 
@@ -42,10 +44,12 @@ export async function loadClimbs(signal?: AbortSignal) {
   return climbs;
 }
 
-export async function loadClimb(id: string, signal?: AbortSignal) {
+export async function loadClimb(id: string, signal?: AbortSignal, profileId?: string) {
   const response = await fetch(
     `${CLIMBS_ENDPOINT}/${encodeURIComponent(id)}`,
-    { cache: "no-store", signal },
+    { cache: "no-store", signal,
+      ...(profileId ? { headers: { [ACTIVE_USER_PROFILE_HEADER]: profileId } } : {}),
+    },
   );
   if (response.status === 404) return null;
   if (!response.ok) {
@@ -79,6 +83,7 @@ export async function saveClimb(
     createdAt: climb.createdAt,
     holds: climb.holds,
     isCircuit: climb.isCircuit,
+    isDraft: climb.isDraft,
   };
   const response = await fetch(CLIMBS_ENDPOINT, {
     method: "POST",
@@ -123,6 +128,7 @@ export async function updateClimb(
         grade: climb.setterGrade ?? climb.grade,
         holds: climb.holds,
         isCircuit: climb.isCircuit === true,
+        isDraft: climb.isDraft,
         expectedWallUpdatedAt,
         profileId,
       }),

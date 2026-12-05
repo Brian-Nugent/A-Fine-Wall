@@ -24,6 +24,7 @@ import { climbs } from "../data";
 import { loadClimbActivities } from "../send-api";
 import { loadSyncedClimbs } from "../synced-climbs";
 import { useClimbLists } from "../../lists/use-climb-lists";
+import { isClimbVisibleToProfile } from "../saved-climbs";
 
 type AvailableClimb = {
   climb: FilterableClimb;
@@ -63,6 +64,7 @@ export default function FilterOptionsClient({
     initialFilters.rockoApprovedOnly,
   );
   const [circuitsOnly, setCircuitsOnly] = useState(initialFilters.circuitsOnly);
+  const [draftsOnly, setDraftsOnly] = useState(initialFilters.draftsOnly);
   const [order, setOrder] = useState(initialFilters.order);
   const [availableClimbs, setAvailableClimbs] = useState<AvailableClimb[]>(
     climbs.map((climb) => ({ climb, key: `demo:${climb.slug}` })),
@@ -127,6 +129,7 @@ export default function FilterOptionsClient({
       minStars,
       rockoApprovedOnly,
       circuitsOnly,
+      draftsOnly,
       order,
     }),
     [
@@ -139,11 +142,12 @@ export default function FilterOptionsClient({
       order,
       rockoApprovedOnly,
       circuitsOnly,
+      draftsOnly,
       showOutdated,
     ],
   );
   const authorOptions = uniqueFilterAuthors(
-    availableClimbs.map(({ climb }) => climb.setter),
+    availableClimbs.filter(({ climb }) => isClimbVisibleToProfile(climb, profile?.id)).map(({ climb }) => climb.setter),
   );
   const activitiesByClimb = new Map(
     activities.map((activity) => [climbActivityKey(activity), activity]),
@@ -151,6 +155,7 @@ export default function FilterOptionsClient({
   const matchingCount = availableClimbs.filter((entry) => {
     const activity = activitiesByClimb.get(entry.key) ?? null;
     return (
+      isClimbVisibleToProfile(entry.climb, profile?.id) &&
       (!initialFilters.listId || selectedList?.climbIds.some(id => entry.key === `saved:${id}`)) &&
       matchesClimbFilters({ ...entry.climb, activity }, currentFilters) &&
       matchesClimbActivityFilters(activity, currentFilters)
@@ -203,6 +208,7 @@ export default function FilterOptionsClient({
     setMinStars(DEFAULT_CLIMB_FILTERS.minStars);
     setRockoApprovedOnly(DEFAULT_CLIMB_FILTERS.rockoApprovedOnly);
     setCircuitsOnly(DEFAULT_CLIMB_FILTERS.circuitsOnly);
+    setDraftsOnly(DEFAULT_CLIMB_FILTERS.draftsOnly);
     setOrder(DEFAULT_CLIMB_FILTERS.order);
   }
 
@@ -351,6 +357,15 @@ export default function FilterOptionsClient({
               type="checkbox"
             />
             <label htmlFor="circuits-only-climbs">Show only circuits</label>
+          </div>
+          <div className="filter-toggle-choice">
+            <input
+              checked={draftsOnly}
+              id="drafts-only-climbs"
+              onChange={(event) => setDraftsOnly(event.target.checked)}
+              type="checkbox"
+            />
+            <label htmlFor="drafts-only-climbs">Show only my drafts</label>
           </div>
         </section>
 

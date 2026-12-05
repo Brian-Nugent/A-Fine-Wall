@@ -24,6 +24,7 @@ import {
   CLIMB_GRADES,
   nextSavedHoldRole,
   persistSavedClimb,
+  isClimbVisibleToProfile,
   type SavedClimb,
   type SavedHoldRole,
 } from "../climbs/saved-climbs";
@@ -183,7 +184,7 @@ export default function SetClimbPage() {
       }
 
       try {
-        const savedClimb = await loadClimb(requestedEditId, controller.signal);
+        const savedClimb = await loadClimb(requestedEditId, controller.signal, profile?.id);
         if (!savedClimb) {
           setEditLoadStatus("not-found");
           return;
@@ -268,13 +269,15 @@ export default function SetClimbPage() {
   async function saveClimb(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isSaving) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const isDraft = submitter instanceof HTMLButtonElement && submitter.value === "draft";
     setSaveError("");
     setHasSaveConflict(false);
 
     const trimmedName = name.trim();
     const nextNameError = trimmedName ? "" : "Please enter a name.";
     const nextGradeError = grade ? "" : "Please select a grade.";
-    const nextRatingError = !editingClimb && logSend && rating === 0
+    const nextRatingError = !isDraft && !editingClimb && logSend && rating === 0
       ? "Choose a star rating to log your send."
       : "";
     setNameError(nextNameError);
@@ -306,6 +309,8 @@ export default function SetClimbPage() {
       name: trimmedName,
       description: description.trim(),
       grade,
+      isDraft,
+      ...(isDraft ? { draftOwnerId: profile.id } : {}),
       ...(isCircuit ? { isCircuit: true } : {}),
       setter: editingClimb?.setter ?? profile.name,
       profileId: editingClimb?.profileId ?? profile.id,
@@ -331,7 +336,7 @@ export default function SetClimbPage() {
       const savedClimb = editingClimb
         ? await updateClimbInApp(climb, wallRevision, profile.id)
         : await saveClimbToApp(climb, wallRevision, profile.id, {
-            sendRating: logSend ? rating : undefined,
+            sendRating: !isDraft && logSend ? rating : undefined,
           });
       try {
         persistSavedClimb(window.localStorage, {
@@ -374,6 +379,10 @@ export default function SetClimbPage() {
     }
 
     window.location.reload();
+  }
+
+  if (editingClimb && !isClimbVisibleToProfile(editingClimb, profile?.id)) {
+    return <main className="app-page set-page"><h1>Climb not found</h1><a className="back-link" href={backHref}>Climbs</a></main>;
   }
 
   return (
@@ -753,12 +762,20 @@ export default function SetClimbPage() {
                 {isSaving
                   ? "Saving..."
                   : editingClimb
-                    ? "Save Changes"
+                    ? editingClimb.isDraft ? "Publish Climb" : "Save Changes"
                     : logSend
                       ? "Save Climb & Log Send"
                       : "Save Climb"}
               </button>
             </div>
+            {!editingClimb || editingClimb.isDraft ? (
+              <div className="draft-save-option">
+                <button className="secondary-button" disabled={isSaving} name="saveAction" type="submit" value="draft">
+                  Save as Draft
+                </button>
+                <p className="climb-send-description">Only you can see a draft. Edit it later to keep setting or publish it.</p>
+              </div>
+            ) : null}
           </form>
         </section>
       )}

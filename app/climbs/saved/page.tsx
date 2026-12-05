@@ -1,4 +1,5 @@
 import SavedClimbDetail from "./saved-climb-detail";
+import { headers } from "next/headers";
 import {
   buildFilteredHref,
   parseClimbFilters,
@@ -15,7 +16,8 @@ export default async function SavedClimbPage({
   const id = resolvedSearchParams.id;
   const filters = parseClimbFilters(resolvedSearchParams);
   const climbId = typeof id === "string" ? id : "";
-  const initialClimb = await loadSavedClimbForPage(climbId);
+  const requestHeaders = await headers();
+  const initialClimb = await loadSavedClimbForPage(climbId, requestHeaders.get("cookie"));
   return (
     <SavedClimbDetail
       backHref={buildFilteredHref(

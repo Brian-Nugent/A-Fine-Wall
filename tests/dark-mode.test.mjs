@@ -12,16 +12,16 @@ const darkSheafy = { ...sheafy, darkMode: true };
 
 test("dark login recognizes a separate, case-insensitive prefix and combines with soft in either order", () => {
   for (const name of ["dark Sheafy", "  DARK   Sheafy  ", "Dark Sheafy"]) {
-    assert.deepEqual(parseUserLogin(name), { name: "Sheafy", softMode: false, darkMode: true });
+    assert.deepEqual(parseUserLogin(name), { name: "Sheafy", softMode: false, darkMode: true, blindMode: false });
   }
   for (const name of ["soft dark Sheafy", "dark soft Sheafy", "  DARK  SOFT Sheafy"]) {
-    assert.deepEqual(parseUserLogin(name), { name: "Sheafy", softMode: true, darkMode: true });
+    assert.deepEqual(parseUserLogin(name), { name: "Sheafy", softMode: true, darkMode: true, blindMode: false });
   }
-  assert.deepEqual(parseUserLogin("Darkwing"), { name: "Darkwing", softMode: false, darkMode: false });
-  assert.deepEqual(parseUserLogin("dark dark Sheafy"), { name: "dark Sheafy", softMode: false, darkMode: true });
+  assert.deepEqual(parseUserLogin("Darkwing"), { name: "Darkwing", softMode: false, darkMode: false, blindMode: false });
+  assert.deepEqual(parseUserLogin("dark dark Sheafy"), { name: "dark Sheafy", softMode: false, darkMode: true, blindMode: false });
   const longName = "x".repeat(MAX_USER_NAME_LENGTH);
-  assert.equal(`soft dark ${longName}`.length, MAX_USER_LOGIN_LENGTH);
-  assert.deepEqual(parseUserLogin(`soft dark ${longName}`), { name: longName, softMode: true, darkMode: true });
+  assert.equal(`soft dark blind ${longName}`.length, MAX_USER_LOGIN_LENGTH);
+  assert.deepEqual(parseUserLogin(`soft dark ${longName}`), { name: longName, softMode: true, darkMode: true, blindMode: false });
   for (const invalid of ["dark", "dark   ", "soft dark", "dark You", "dark Bad\nName", `dark ${"x".repeat(51)}`]) {
     assert.equal(parseUserLogin(invalid), null);
   }

@@ -9,10 +9,11 @@ import {
 import {
   isAdminUserName,
   isSameUserName,
+  ACTIVE_USER_PROFILE_HEADER,
 } from "../app/user-access";
 
 import { isHoldOutline, type HoldPoint } from "../app/climbs/hold-geometry";
-import { parseUserLogin, sessionModes } from "../app/user-profile";
+import { parseUserLogin, parseUserProfileCookie, sessionModes } from "../app/user-profile";
 import { hasCompleteCircuitSequence, hasValidCircuitHolds, isCircuitOrder } from "../app/climbs/climb-circuits";
 
 const WALL_HOLDS_PATH = "/api/wall-holds";
@@ -61,6 +62,8 @@ type Climb = {
   holds: ClimbHold[];
   rockoApproved: boolean;
   isCircuit?: boolean;
+  isDraft?: boolean;
+  draftOwnerId?: string;
 };
 
 type ResolvedClimb = Climb & {
@@ -98,6 +101,7 @@ type ClimbRow = {
   holds_json: string;
   rocko_approved: number;
   is_circuit: number;
+  draft_profile_id: string | null;
 };
 
 type TableInfoRow = {
@@ -355,8 +359,9 @@ function parseDescription(value: unknown) {
 function parseClimbBody(value: unknown, requireCompleteCircuit = true): Climb {
   if (
     !isPlainObject(value) ||
-    !hasOnlyKeys(value, ["id", "name", "description", "grade", "setter", "createdAt", "holds", "isCircuit"]) ||
-    (value.isCircuit !== undefined && typeof value.isCircuit !== "boolean")
+    !hasOnlyKeys(value, ["id", "name", "description", "grade", "setter", "createdAt", "holds", "isCircuit", "isDraft"]) ||
+    (value.isCircuit !== undefined && typeof value.isCircuit !== "boolean") ||
+    (value.isDraft !== undefined && typeof value.isDraft !== "boolean")
   ) {
     throw new ApiError("Send valid climb details.", 400);
   }
@@ -393,6 +398,7 @@ function parseClimbBody(value: unknown, requireCompleteCircuit = true): Climb {
     holds,
     rockoApproved: false,
     ...(value.isCircuit === true ? { isCircuit: true } : {}),
+    ...(value.isDraft === true ? { isDraft: true } : {}),
     ...(description ? { description } : {}),
   };
 }
@@ -408,8 +414,10 @@ function parseClimbUpdateBody(value: unknown) {
       "profileId",
       "description",
       "isCircuit",
+      "isDraft",
     ]) ||
-    (value.isCircuit !== undefined && typeof value.isCircuit !== "boolean")
+    (value.isCircuit !== undefined && typeof value.isCircuit !== "boolean") ||
+    (value.isDraft !== undefined && typeof value.isDraft !== "boolean")
   ) {
     throw new ApiError("Send valid climb changes.", 400);
   }
@@ -435,6 +443,7 @@ function parseClimbUpdateBody(value: unknown) {
     description: parseDescription(value.description),
     holds: parseClimbHolds(value.holds, value.isCircuit === true),
     isCircuit: value.isCircuit === true,
+    isDraft: typeof value.isDraft === "boolean" ? value.isDraft : undefined,
     expectedWallUpdatedAt: value.expectedWallUpdatedAt,
     profileId: value.profileId,
   };
@@ -492,6 +501,9 @@ function parseClimbWriteBody(value: unknown) {
   }
 
   const climb = parseClimbBody(value.climb);
+  if (climb.isDraft && value.sendRating !== undefined) {
+    throw new ApiError("Publish this draft before logging a send.", 400);
+  }
   const initialSend = value.sendRating === undefined
     ? null
     : parseSendWriteBody({
@@ -681,6 +693,19 @@ async function ensureClimbCircuitColumn(db: D1Database) {
   }
 }
 
+async function ensureClimbDraftColumn(db: D1Database) {
+  const hasColumn = async () => {
+    const result = await db.prepare("PRAGMA table_info(climbs)").all<TableInfoRow>();
+    return result.results.some(column => column.name === "draft_profile_id");
+  };
+  if (await hasColumn()) return;
+  try {
+    await db.prepare("ALTER TABLE climbs ADD COLUMN draft_profile_id TEXT REFERENCES profiles(id) ON DELETE CASCADE").run();
+  } catch (error) {
+    if (!(await hasColumn())) throw error;
+  }
+}
+
 // Workers I/O belongs to the request that started it. Cache only completion,
 // never an I/O promise that a different (or canceled) request must resume.
 const initializedDatabases = new WeakSet<D1Database>();
@@ -711,7 +736,8 @@ async function initializeSchema(db: D1Database) {
         holds_json TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
         rocko_approved INTEGER NOT NULL DEFAULT 0,
-        is_circuit INTEGER NOT NULL DEFAULT 0
+        is_circuit INTEGER NOT NULL DEFAULT 0,
+        draft_profile_id TEXT REFERENCES profiles(id) ON DELETE CASCADE
       )
     `),
     db.prepare(`CREATE TABLE IF NOT EXISTS climb_lists (
@@ -765,6 +791,7 @@ async function initializeSchema(db: D1Database) {
   ]);
   await ensureClimbApprovalColumn(db);
   await ensureClimbCircuitColumn(db);
+  await ensureClimbDraftColumn(db);
   await ensureClimbSendGradeColumn(db);
   const columns = await db.prepare("PRAGMA table_info(climbs)").all<TableInfoRow>();
   if (!columns.results.some(column => column.name === "description")) {
@@ -825,6 +852,20 @@ export async function isAdminProfileId(
   return Boolean(profile && isAdminUserName(profile.name));
 }
 
+async function loadViewingProfile(request: Request, db: D1Database) {
+  const profileId = request.headers.get(ACTIVE_USER_PROFILE_HEADER) ??
+    parseUserProfileCookie(request.headers.get("Cookie"))?.id;
+  return profileId && recordIdPattern.test(profileId)
+    ? loadCanonicalProfile(db, profileId)
+    : null;
+}
+
+function requireClimbVisibility(row: Pick<ClimbRow, "draft_profile_id">, profile: Profile | null) {
+  if (row.draft_profile_id != null && row.draft_profile_id !== profile?.id) {
+    throw new ApiError("Climb not found.", 404);
+  }
+}
+
 function requireClimbManager(
   profile: Profile,
   setter: string,
@@ -854,6 +895,9 @@ function rowToClimb(row: ClimbRow): Climb {
     if (row.is_circuit !== 0 && row.is_circuit !== 1) {
       throw new Error("Invalid circuit value.");
     }
+    if (row.draft_profile_id != null && !recordIdPattern.test(row.draft_profile_id)) {
+      throw new Error("Invalid draft owner.");
+    }
     const holds: unknown = JSON.parse(row.holds_json);
     return {
       // Older circuits with gaps remain readable so their setter can fix them.
@@ -866,8 +910,10 @@ function rowToClimb(row: ClimbRow): Climb {
         createdAt: row.created_at,
         holds,
         isCircuit: row.is_circuit === 1,
+        isDraft: row.draft_profile_id != null,
       }, false),
       rockoApproved: row.rocko_approved === 1,
+      ...(row.draft_profile_id != null ? { draftOwnerId: row.draft_profile_id } : {}),
     };
   } catch {
     throw new ApiError("A saved climb is invalid.", 500);
@@ -934,6 +980,7 @@ function isMatchingLegacyClimb(existing: Climb, submitted: Climb) {
     existing.id === submitted.id &&
     existing.name === submitted.name &&
     existing.grade === submitted.grade &&
+    (existing.isDraft === true) === (submitted.isDraft === true) &&
     existing.createdAt === submitted.createdAt
   );
 }
@@ -1235,7 +1282,7 @@ function prepareSendUpsert(
         `INSERT INTO climb_sends
            (climb_kind, climb_id, profile_id, grade, rating, sent_at, updated_at)
          SELECT ?, ?, ?, ?, ?, ?, ?
-         WHERE EXISTS (SELECT 1 FROM climbs WHERE id = ?)
+         WHERE EXISTS (SELECT 1 FROM climbs WHERE id = ? AND draft_profile_id IS NULL)
          ON CONFLICT (climb_kind, climb_id, profile_id)
          DO UPDATE SET grade = excluded.grade,
                        rating = excluded.rating,
@@ -1297,9 +1344,9 @@ async function handleSends(request: Request, db: D1Database) {
 
       if (requestedClimbKind === "saved") {
         const savedClimb = await db
-          .prepare("SELECT id FROM climbs WHERE id = ?")
+          .prepare("SELECT id, draft_profile_id FROM climbs WHERE id = ?")
           .bind(climbId)
-          .first<{ id: string }>();
+          .first<Pick<ClimbRow, "id" | "draft_profile_id">>();
         if (!savedClimb) {
           const wasDeleted = await db
             .prepare("SELECT id FROM deleted_climbs WHERE id = ?")
@@ -1308,6 +1355,7 @@ async function handleSends(request: Request, db: D1Database) {
           if (wasDeleted) throw new ApiError("This climb was deleted.", 410);
           throw new ApiError("Climb not found.", 404);
         }
+        requireClimbVisibility(savedClimb, profile);
       }
 
       const logbookResult = await db
@@ -1374,6 +1422,7 @@ async function handleSends(request: Request, db: D1Database) {
                 COUNT(*) AS rating_count,
                 MAX(CASE WHEN profile_id = ? THEN rating END) AS user_rating
          FROM climb_sends
+         WHERE climb_kind <> 'saved' OR climb_id IN (SELECT id FROM climbs WHERE draft_profile_id IS NULL)
          GROUP BY climb_kind, climb_id
          ORDER BY climb_kind ASC, climb_id ASC`,
       )
@@ -1400,6 +1449,14 @@ async function handleSends(request: Request, db: D1Database) {
       throw new ApiError("Choose your user name again before saving.", 400);
     }
 
+    if (send.climbKind === "saved") {
+      const climb = await db.prepare("SELECT id, draft_profile_id FROM climbs WHERE id = ?")
+        .bind(send.climbId).first<Pick<ClimbRow, "id" | "draft_profile_id">>();
+      if (climb) {
+        requireClimbVisibility(climb, profile);
+        if (climb.draft_profile_id != null) throw new ApiError("Publish this draft before logging a send.", 409);
+      }
+    }
     const saved = await prepareSendUpsert(db, send, profile.id)
       .first<ClimbSendRow>();
     if (!saved) {
@@ -1492,11 +1549,13 @@ async function handleProfileDetail(
 
 async function handleClimbs(request: Request, db: D1Database) {
   if (request.method === "GET") {
+    const profile = await loadViewingProfile(request, db);
     const [result, wallConfiguration, consensusGrades] = await Promise.all([
       db
         .prepare(
-          "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit FROM climbs ORDER BY created_at DESC, id ASC",
+          "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id FROM climbs WHERE draft_profile_id IS NULL OR draft_profile_id = ? ORDER BY created_at DESC, id ASC",
         )
+        .bind(profile?.id ?? null)
         .all<ClimbRow>(),
       loadWallConfiguration(db),
       loadConsensusGradeMap(db),
@@ -1525,11 +1584,12 @@ async function handleClimbs(request: Request, db: D1Database) {
     const setter = profile.name;
     const existing = await db
       .prepare(
-        "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit FROM climbs WHERE id = ?",
+        "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id FROM climbs WHERE id = ?",
       )
       .bind(parsedClimb.id)
       .first<ClimbRow>();
     if (existing) {
+      requireClimbVisibility(existing, profile);
       const existingClimb = rowToClimb(existing);
       if (initialSend || !isMatchingLegacyClimb(existingClimb, parsedClimb)) {
         throw new ApiError("A climb with this id already exists.", 409);
@@ -1562,7 +1622,7 @@ async function handleClimbs(request: Request, db: D1Database) {
         .run();
       const claimed = await db
         .prepare(
-          "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit FROM climbs WHERE id = ?",
+          "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id FROM climbs WHERE id = ?",
         )
         .bind(parsedClimb.id)
         .first<ClimbRow>();
@@ -1596,6 +1656,7 @@ async function handleClimbs(request: Request, db: D1Database) {
     const wallHolds = parseStoredHolds(wallConfiguration.holds_json);
     const climb: Climb = {
       ...parsedClimb,
+      ...(parsedClimb.isDraft ? { draftOwnerId: profile.id } : {}),
       setter,
       holds: resolveClimbHolds(parsedClimb.holds, wallHolds),
     };
@@ -1603,8 +1664,8 @@ async function handleClimbs(request: Request, db: D1Database) {
     try {
       const insertClimb = db
         .prepare(
-          `INSERT INTO climbs (id, name, grade, setter, created_at, holds_json, description, is_circuit)
-           SELECT ?, ?, ?, ?, ?, ?, ?, ?
+          `INSERT INTO climbs (id, name, grade, setter, created_at, holds_json, description, is_circuit, draft_profile_id)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
            WHERE EXISTS (
              SELECT 1 FROM wall_configuration WHERE id = ? AND updated_at = ?
            )
@@ -1622,6 +1683,7 @@ async function handleClimbs(request: Request, db: D1Database) {
           JSON.stringify(climb.holds),
           climb.description ?? "",
           climb.isCircuit ? 1 : 0,
+          climb.draftOwnerId ?? null,
           WALL_CONFIGURATION_ID,
           expectedWallUpdatedAt,
           climb.id,
@@ -1709,8 +1771,8 @@ async function handleRockoApproval(
     .prepare(
       `UPDATE climbs
        SET rocko_approved = ?
-       WHERE id = ?
-       RETURNING id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit`,
+       WHERE id = ? AND draft_profile_id IS NULL
+       RETURNING id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id`,
     )
     .bind(rockoApproved ? 1 : 0, id)
     .first<ClimbRow>();
@@ -1765,7 +1827,7 @@ async function handleClimbDetail(
 
   const row = await db
     .prepare(
-      "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit FROM climbs WHERE id = ?",
+      "SELECT id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id FROM climbs WHERE id = ?",
     )
     .bind(id)
     .first<ClimbRow>();
@@ -1786,6 +1848,7 @@ async function handleClimbDetail(
     if (!profile) {
       throw new ApiError("Choose your user name again before deleting.", 400);
     }
+    requireClimbVisibility(row, profile);
     requireClimbManager(profile, row.setter, "delete");
 
     await db.batch([
@@ -1815,6 +1878,10 @@ async function handleClimbDetail(
     if (!profile) {
       throw new ApiError("Choose your user name again before saving.", 400);
     }
+    requireClimbVisibility(row, profile);
+    if (changes.isDraft === true && row.draft_profile_id == null) {
+      throw new ApiError("Published climbs cannot be changed into drafts.", 400);
+    }
     requireClimbManager(profile, row.setter, "edit");
 
     const wallConfiguration = await loadWallConfiguration(db);
@@ -1830,12 +1897,13 @@ async function handleClimbDetail(
     const updated = await db
       .prepare(
         `UPDATE climbs
-         SET name = ?, grade = ?, holds_json = ?, description = COALESCE(?, description), is_circuit = ?
+         SET name = ?, grade = ?, holds_json = ?, description = COALESCE(?, description), is_circuit = ?,
+             draft_profile_id = CASE WHEN ? = 0 THEN NULL ELSE draft_profile_id END
          WHERE id = ?
            AND EXISTS (
              SELECT 1 FROM wall_configuration WHERE id = ? AND updated_at = ?
            )
-         RETURNING id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit`,
+         RETURNING id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id`,
       )
       .bind(
         changes.name,
@@ -1843,6 +1911,7 @@ async function handleClimbDetail(
         JSON.stringify(holds),
         changes.description ?? null,
         changes.isCircuit ? 1 : 0,
+        changes.isDraft === false ? 0 : 1,
         id,
         WALL_CONFIGURATION_ID,
         changes.expectedWallUpdatedAt,
@@ -1868,6 +1937,7 @@ async function handleClimbDetail(
     });
   }
 
+  requireClimbVisibility(row, await loadViewingProfile(request, db));
   const [wallConfiguration, consensusGrade] = await Promise.all([
     loadWallConfiguration(db),
     loadConsensusGrade(db, row.id),
@@ -1889,8 +1959,10 @@ async function readClimbLists(db: D1Database, profileId: string): Promise<ClimbL
       .bind(profileId).all<ClimbListRow>(),
     db.prepare(`SELECT entries.list_id, entries.climb_id FROM climb_list_entries AS entries
       JOIN climb_lists AS lists ON lists.id = entries.list_id
-      WHERE lists.profile_id = ? ORDER BY entries.added_at, entries.climb_id`)
-      .bind(profileId).all<{ list_id: string; climb_id: string }>(),
+      JOIN climbs AS climb ON climb.id = entries.climb_id
+      WHERE lists.profile_id = ? AND (climb.draft_profile_id IS NULL OR climb.draft_profile_id = ?)
+      ORDER BY entries.added_at, entries.climb_id`)
+      .bind(profileId, profileId).all<{ list_id: string; climb_id: string }>(),
   ]);
   const membership = new Map<string, string[]>();
   for (const entry of entries.results) {
@@ -1924,13 +1996,15 @@ async function handleClimbLists(request: Request, db: D1Database, listId?: strin
   if (climbId) {
     if (!recordIdPattern.test(climbId)) throw new ApiError("Climb not found.", 404);
     if (request.method === "PUT") {
-      const climb = await db.prepare("SELECT id FROM climbs WHERE id = ?").bind(climbId).first();
+      const climb = await db.prepare("SELECT id, draft_profile_id FROM climbs WHERE id = ?")
+        .bind(climbId).first<Pick<ClimbRow, "id" | "draft_profile_id">>();
       if (!climb) throw new ApiError("This climb is no longer available.", 404);
+      requireClimbVisibility(climb, profile);
       // INSERT SELECT also handles a climb or list deleted after the checks above.
       await db.prepare(`INSERT OR IGNORE INTO climb_list_entries (list_id, climb_id, added_at)
-        SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM climbs WHERE id = ?)
+        SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM climbs WHERE id = ? AND (draft_profile_id IS NULL OR draft_profile_id = ?))
         AND EXISTS (SELECT 1 FROM climb_lists WHERE id = ? AND profile_id = ?)`)
-        .bind(listId, climbId, Date.now(), climbId, listId, profile.id).run();
+        .bind(listId, climbId, Date.now(), climbId, profile.id, listId, profile.id).run();
     } else {
       await db.prepare("DELETE FROM climb_list_entries WHERE list_id = ? AND climb_id = ?")
         .bind(listId, climbId).run();

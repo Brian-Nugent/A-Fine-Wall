@@ -143,6 +143,24 @@ select {
   --hold-foot: #ff8800;
 }
 
+.climb-draft-tag {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+.draft-save-option {
+  display: grid;
+  gap: 0.5rem;
+}
+
 .profile-card h1 {
   margin: 0;
   font-size: clamp(2.3rem, 10vw, 4.5rem);

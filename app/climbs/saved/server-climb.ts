@@ -17,6 +17,7 @@ type ClimbResponse = {
  */
 export async function loadSavedClimbForPage(
   climbId: string,
+  cookieHeader: string | null = null,
 ): Promise<SavedClimb | undefined> {
   if (!isSavedClimbId(climbId)) return undefined;
 
@@ -29,7 +30,7 @@ export async function loadSavedClimbForPage(
     const response = await handleAppDataRequest(
       new Request(
         `https://a-fine-wall.invalid/api/climbs/${encodeURIComponent(climbId)}`,
-        { headers: { Accept: "application/json" } },
+        { headers: { Accept: "application/json", ...(cookieHeader ? { Cookie: cookieHeader } : {}) } },
       ),
       db,
     );

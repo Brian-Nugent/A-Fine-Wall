@@ -6,6 +6,7 @@ import {
 } from "./climb-api";
 import {
   attributeSavedClimb,
+  isClimbVisibleToProfile,
   persistSavedClimbs,
   readSavedClimbs,
   removeSavedClimb,
@@ -28,7 +29,8 @@ function readBrowserClimbs(
   storage: Storage,
 ): AttributedSavedClimb[] {
   try {
-    const storedClimbs = readSavedClimbs(storage);
+    const allStoredClimbs = readSavedClimbs(storage);
+    const storedClimbs = allStoredClimbs.filter(climb => isClimbVisibleToProfile(climb, profile.id));
     const attributedClimbs = storedClimbs.map((climb) =>
       attributeSavedClimb(climb, profile),
     );
@@ -37,7 +39,8 @@ function readBrowserClimbs(
         (climb, index) => climb !== storedClimbs[index],
       )
     ) {
-      persistSavedClimbs(storage, attributedClimbs);
+      const attributedById = new Map(attributedClimbs.map(climb => [climb.id, climb]));
+      persistSavedClimbs(storage, allStoredClimbs.map(climb => attributedById.get(climb.id) ?? climb));
     }
     return attributedClimbs;
   } catch {
@@ -54,7 +57,7 @@ export async function loadSyncedClimbs(
   let appClimbs: SavedClimb[];
 
   try {
-    appClimbs = await loadClimbs(signal);
+    appClimbs = (await loadClimbs(signal, profile.id)).filter(climb => isClimbVisibleToProfile(climb, profile.id));
   } catch (error) {
     if (signal?.aborted) throw error;
     return { climbs: browserClimbs, sharedUnavailable: true };

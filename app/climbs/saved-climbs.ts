@@ -46,7 +46,16 @@ export type SavedClimb = {
   outdated?: boolean;
   rockoApproved?: boolean;
   isCircuit?: boolean;
+  isDraft?: boolean;
+  draftOwnerId?: string;
 };
+
+export function isClimbVisibleToProfile(
+  climb: Pick<SavedClimb, "isDraft" | "draftOwnerId">,
+  profileId: string | null | undefined,
+) {
+  return !climb.isDraft || (typeof profileId === "string" && climb.draftOwnerId === profileId);
+}
 
 export type AttributedSavedClimb = SavedClimb & {
   profileId: string;
@@ -123,6 +132,11 @@ export function isSavedClimb(value: unknown): value is SavedClimb {
   if (!value || typeof value !== "object") return false;
 
   const climb = value as Record<string, unknown>;
+  if (
+    (climb.isDraft !== undefined && typeof climb.isDraft !== "boolean") ||
+    (climb.isDraft === true && !isStoredProfileId(climb.draftOwnerId)) ||
+    (climb.draftOwnerId !== undefined && !isStoredProfileId(climb.draftOwnerId))
+  ) return false;
   if (!(
     typeof climb.id === "string" &&
     climb.id.length > 0 &&
