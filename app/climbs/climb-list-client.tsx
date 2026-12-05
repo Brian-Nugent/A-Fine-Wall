@@ -26,10 +26,18 @@ import {
 } from "./climb-filters";
 import { clearSessionClimbNavigationSnapshot, writeSessionClimbNavigationSnapshot } from "./climb-navigation-snapshot";
 import {
+  climbListRowId,
+  readClimbListPosition,
+  rememberClimbListPosition,
+  restoreClimbListPosition,
+  type ClimbListPosition,
+} from "./climb-list-position";
+import {
   getClimbListState,
   matchesClimbSearch,
 } from "./climb-list-state";
 import type { SavedClimb } from "./saved-climbs";
+import { isClimbVisibleToProfile } from "./saved-climbs";
 import { loadClimbActivities } from "./send-api";
 import { loadSyncedClimbs } from "./synced-climbs";
 import { useActiveUser } from "../user-profile-provider";
@@ -44,16 +52,18 @@ function ClimbRow({
   activityStatus,
   climb,
   href,
+  rowId,
   onOpen,
 }: {
   activity: ClimbActivity | null;
   activityStatus: "loading" | "ready" | "error";
   climb: Pick<
     SavedClimb,
-    "name" | "grade" | "setter" | "outdated" | "rockoApproved"
+    "name" | "grade" | "setter" | "outdated" | "rockoApproved" | "isDraft"
   >;
   href: string;
-  onOpen(): void;
+  rowId: string;
+  onOpen(event: ReactMouseEvent<HTMLAnchorElement>): void;
 }) {
   const { profile } = useActiveUser();
   let ratingLabel = "Rating loading";
@@ -84,7 +94,7 @@ function ClimbRow({
 
   return (
     <li>
-      <a className="climb-row" href={href} onClick={onOpen}>
+      <a className="climb-row" href={href} id={rowId} onClick={onOpen}>
         <span className="climb-row-copy">
           <strong>
             <span className="climb-name-text">{climb.name}</span>
@@ -119,6 +129,7 @@ function ClimbRow({
         </span>
         <span className="climb-row-meta">
           <GradeBadge
+            isDraft={climb.isDraft}
             grade={climb.grade}
             hasSends={activityStatus === "ready" && (activity?.ratingCount ?? 0) > 0}
             revealed={profile?.softMode === true || (activityStatus === "ready" && activity?.userRating != null)}
@@ -146,6 +157,9 @@ export default function ClimbListClient({
   );
   const [sharedLoadFailed, setSharedLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [returnPosition, setReturnPosition] = useState<ClimbListPosition | null>(null);
+  const hasRestoredPosition = useRef(false);
+  const serializedFilters = serializeClimbFilters(initialFilters);
   const [refreshError, setRefreshError] = useState("");
   const refreshController = useRef<AbortController | null>(null);
   const [activityState, setActivityState] = useState<{
@@ -153,6 +167,30 @@ export default function ClimbListClient({
     status: "loading" | "ready" | "error";
     activities: ClimbActivity[];
   }>({ profileId: null, status: "loading", activities: [] });
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    let active = true;
+    const profileId = profile.id;
+    function loadPosition(resetSearch = false) {
+      const position = readClimbListPosition(window, profileId, serializedFilters);
+      queueMicrotask(() => {
+        if (!active) return;
+        hasRestoredPosition.current = false;
+        setReturnPosition(position);
+        if (position || resetSearch) setSearchQuery(position?.searchQuery ?? "");
+      });
+    }
+    function restoreCachedPage(event: PageTransitionEvent) {
+      if (event.persisted) loadPosition();
+    }
+    loadPosition(true);
+    window.addEventListener("pageshow", restoreCachedPage);
+    return () => {
+      active = false;
+      window.removeEventListener("pageshow", restoreCachedPage);
+    };
+  }, [profile?.id, serializedFilters]);
 
   useEffect(() => {
     if (!profile) return;
@@ -228,7 +266,7 @@ export default function ClimbListClient({
   const activityOptionsUnavailable =
     needsActivityData && activityStatus === "error";
   const availableClimbs = [
-    ...savedClimbs.map((climb) => ({
+    ...savedClimbs.filter(climb => isClimbVisibleToProfile(climb, profile?.id)).map((climb) => ({
       activity:
         activitiesByClimb.get(
           climbActivityKey({ climbKind: "saved", climbId: climb.id }),
@@ -245,6 +283,7 @@ export default function ClimbListClient({
       outdated: climb.outdated === true,
       rockoApproved: climb.rockoApproved === true,
       isCircuit: climb.isCircuit === true,
+      isDraft: climb.isDraft === true,
       reference: {
         climbKind: "saved",
         climbId: climb.id,
@@ -266,6 +305,7 @@ export default function ClimbListClient({
       outdated: false,
       rockoApproved: false,
       isCircuit: false,
+      isDraft: false,
       reference: {
         climbKind: "demo",
         climbId: climb.slug,
@@ -283,7 +323,7 @@ export default function ClimbListClient({
     matchesClimbSearch(entry.climb.name, searchQuery),
   );
   const currentClimbCount = allClimbs.filter(
-    (entry) => !entry.outdated,
+    (entry) => !entry.outdated || entry.isDraft,
   ).length;
   const totalClimbs = initialFilters.showOutdated
     ? allClimbs.length
@@ -343,7 +383,21 @@ export default function ClimbListClient({
   );
   const showRefreshIndicator = isRefreshing || pullDistance > 0;
 
-  function rememberClimbOrder() {
+  useEffect(() => {
+    if (
+      !returnPosition || hasRestoredPosition.current ||
+      returnPosition.profileId !== profile?.id || returnPosition.filters !== serializedFilters ||
+      returnPosition.searchQuery !== searchQuery ||
+      isLoadingClimbs || activityStatus === "loading"
+    ) return;
+    const frame = requestAnimationFrame(() => {
+      restoreClimbListPosition(window, returnPosition);
+      hasRestoredPosition.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [returnPosition, profile?.id, serializedFilters, searchQuery, isLoadingClimbs, activityStatus]);
+
+  function rememberClimbOrder(event: ReactMouseEvent<HTMLAnchorElement>, reference: ClimbReference) {
     if (!profile || isLoadingClimbs || activityOptionsUnavailable) return;
 
     writeSessionClimbNavigationSnapshot(
@@ -352,6 +406,16 @@ export default function ClimbListClient({
       serializeClimbFilters(initialFilters),
       searchedClimbs.map((entry) => entry.reference),
     );
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      rememberClimbListPosition(window, {
+        profileId: profile.id,
+        filters: serializedFilters,
+        searchQuery,
+        reference,
+        scrollY: window.scrollY,
+        rowTop: event.currentTarget.getBoundingClientRect().top,
+      });
+    }
   }
 
   function reloadClimbList(event: ReactMouseEvent<HTMLAnchorElement>) {
@@ -520,7 +584,8 @@ export default function ClimbListClient({
                 climb={entry.climb}
                 href={entry.href}
                 key={entry.key}
-                onOpen={rememberClimbOrder}
+                rowId={climbListRowId(entry.reference)}
+                onOpen={(event) => rememberClimbOrder(event, entry.reference)}
               />
             ))}
           </ul>

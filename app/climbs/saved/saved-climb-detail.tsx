@@ -24,6 +24,7 @@ import {
   readSavedClimbs,
   removeSavedClimb,
   persistSavedClimbs,
+  isClimbVisibleToProfile,
   type SavedClimb,
 } from "../saved-climbs";
 import {
@@ -53,6 +54,7 @@ import {
   type NavigationClimbReference,
 } from "../climb-navigation-snapshot";
 import { loadClimbActivities } from "../send-api";
+import { readClimbListPosition, rememberClimbListPosition } from "../climb-list-position";
 import { loadSyncedClimbs } from "../synced-climbs";
 import { canManageClimb, isAdminUser } from "../../user-access";
 import { useActiveUser } from "../../user-profile-provider";
@@ -88,11 +90,11 @@ function navigationTarget(
   return reference && href ? { href, reference } : null;
 }
 
-function readBrowserClimb(climbId: string) {
+function readBrowserClimb(climbId: string, profileId?: string) {
   try {
     return (
       readSavedClimbs(window.localStorage).find(
-        (item) => item.id === climbId,
+        (item) => item.id === climbId && isClimbVisibleToProfile(item, profileId),
       ) ?? null
     );
   } catch {
@@ -100,11 +102,11 @@ function readBrowserClimb(climbId: string) {
   }
 }
 
-async function loadClimbWithBrowserFallback(climbId: string) {
-  const browserClimb = readBrowserClimb(climbId);
+async function loadClimbWithBrowserFallback(climbId: string, profileId?: string) {
+  const browserClimb = readBrowserClimb(climbId, profileId);
 
   try {
-    return (await loadClimb(climbId)) ?? browserClimb;
+    return (await loadClimb(climbId, undefined, profileId)) ?? browserClimb;
   } catch (error) {
     if (error instanceof ClimbRequestError && error.status === 410) {
       try {
@@ -359,7 +361,7 @@ export default function SavedClimbDetail({
   const [actionError, setActionError] = useState("");
   const activeClimbIdRef = useRef(climbId);
   const climbCacheRef = useRef<Map<string, SavedClimb | null>>(
-    new Map(initialClimb ? [[climbId, initialClimb]] : []),
+    new Map(initialClimb ? [[`${profile?.id ?? ""}:${climbId}`, initialClimb]] : []),
   );
   const pendingClimbLoadsRef = useRef<
     Map<string, Promise<SavedClimb | null>>
@@ -383,28 +385,29 @@ export default function SavedClimbDetail({
   );
 
   const ensureClimbCached = useCallback((targetClimbId: string) => {
-    if (climbCacheRef.current.has(targetClimbId)) {
+    const cacheKey = `${profile?.id ?? ""}:${targetClimbId}`;
+    if (climbCacheRef.current.has(cacheKey)) {
       return Promise.resolve(
-        climbCacheRef.current.get(targetClimbId) ?? null,
+        climbCacheRef.current.get(cacheKey) ?? null,
       );
     }
 
-    const pending = pendingClimbLoadsRef.current.get(targetClimbId);
+    const pending = pendingClimbLoadsRef.current.get(cacheKey);
     if (pending) return pending;
 
-    const request = loadClimbWithBrowserFallback(targetClimbId)
+    const request = loadClimbWithBrowserFallback(targetClimbId, profile?.id)
       .then((loadedClimb) => {
-        climbCacheRef.current.set(targetClimbId, loadedClimb);
-        pendingClimbLoadsRef.current.delete(targetClimbId);
+        climbCacheRef.current.set(cacheKey, loadedClimb);
+        pendingClimbLoadsRef.current.delete(cacheKey);
         return loadedClimb;
       })
       .catch((error: unknown) => {
-        pendingClimbLoadsRef.current.delete(targetClimbId);
+        pendingClimbLoadsRef.current.delete(cacheKey);
         throw error;
       });
-    pendingClimbLoadsRef.current.set(targetClimbId, request);
+    pendingClimbLoadsRef.current.set(cacheKey, request);
     return request;
-  }, []);
+  }, [profile?.id]);
 
   useEffect(() => {
     if (initialClimb) return;
@@ -436,6 +439,27 @@ export default function SavedClimbDetail({
   }, []);
 
   const serializedFilters = serializeClimbFilters(filters);
+
+  useEffect(() => {
+    if (!profile?.id || climb?.id !== activeClimbId || !isClimbVisibleToProfile(climb, profile.id)) return;
+    const position = readClimbListPosition(window, profile.id, serializedFilters) ?? {
+      profileId: profile.id,
+      filters: serializedFilters,
+      searchQuery: "",
+      scrollY: 0,
+      rowTop: 0,
+    };
+    function rememberViewedClimb() {
+      rememberClimbListPosition(window, {
+        ...position,
+        reference: { climbKind: "saved", climbId: activeClimbId },
+      });
+    }
+    rememberViewedClimb();
+    // Also re-arm restoration when leaving a detail page revived by browser Back/Forward.
+    window.addEventListener("pagehide", rememberViewedClimb);
+    return () => window.removeEventListener("pagehide", rememberViewedClimb);
+  }, [activeClimbId, climb, profile?.id, serializedFilters]);
 
   useEffect(() => {
     let isActive = true;
@@ -702,7 +726,7 @@ export default function SavedClimbDetail({
         profile.id,
         rockoApproved,
       );
-      climbCacheRef.current.set(updatedClimb.id, updatedClimb);
+      climbCacheRef.current.set(`${profile.id}:${updatedClimb.id}`, updatedClimb);
       if (activeClimbIdRef.current === updatedClimb.id) {
         setClimb(updatedClimb);
       }
@@ -745,7 +769,7 @@ export default function SavedClimbDetail({
     );
   }
 
-  if (climb === null) {
+  if (climb === null || !isClimbVisibleToProfile(climb, profile?.id)) {
     return (
       <DetailShell backHref={backHref} status="Not found">
         <div className="empty-state">
@@ -770,7 +794,7 @@ export default function SavedClimbDetail({
     edit: climb.id,
   });
   const canManage = canManageClimb(profile, climb.setter);
-  const canChangeApproval = isAdminUser(profile);
+  const canChangeApproval = isAdminUser(profile) && !climb.isDraft;
 
   return (
     <DetailShell
@@ -801,7 +825,7 @@ export default function SavedClimbDetail({
                 <h1 id="climb-name">{climb.name}</h1>
                 <p className="climb-setter">Set by {climb.setter}</p>
               </div>
-              <ClimbDetailGrade className="detail-grade" grade={climb.grade} />
+              <ClimbDetailGrade className="detail-grade" grade={climb.grade} isDraft={climb.isDraft} />
             </div>
             {climb.description ? <p className="climb-description">{climb.description}</p> : null}
             <div className="detail-meta-line">
@@ -819,6 +843,7 @@ export default function SavedClimbDetail({
             </div>
           </div>
 
+          {climb.isDraft ? <p className="climb-sync-notice" role="status">Only you can see this draft. Choose Edit Climb to continue setting or publish it.</p> : null}
           {climb.outdated ? (
             <div className="climb-outdated-notice" role="status">
               <strong>This climb is outdated</strong>
@@ -875,10 +900,10 @@ export default function SavedClimbDetail({
             </figcaption>
           </figure>
 
-          <ClimbActivityPanel
+          {!climb.isDraft ? <ClimbActivityPanel
             filters={filters}
             reference={{ climbKind: "saved", climbId: climb.id }}
-          />
+          /> : null}
         </section>
       </ClimbActivityProvider>
     </DetailShell>

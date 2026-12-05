@@ -230,8 +230,8 @@ function createMemoryAppDatabase() {
         if (normalized === "pragma table_info(climbs)") {
           return {
             results: climbsHaveRockoApproval
-              ? [{ name: "rocko_approved" }, { name: "description" }, { name: "is_circuit" }]
-              : [{ name: "description" }, { name: "is_circuit" }],
+              ? [{ name: "rocko_approved" }, { name: "description" }, { name: "is_circuit" }, { name: "draft_profile_id" }]
+              : [{ name: "description" }, { name: "is_circuit" }, { name: "draft_profile_id" }],
           };
         }
         if (normalized === "pragma table_info(climb_sends)") {
@@ -258,9 +258,9 @@ function createMemoryAppDatabase() {
             }),
           };
         }
-        if (normalized.includes("from climbs order by created_at desc")) {
+        if (normalized.includes("from climbs") && normalized.includes("order by created_at desc")) {
           return {
-            results: [...savedClimbs.values()].sort(
+            results: [...savedClimbs.values()].filter(climb => climb.draft_profile_id == null || climb.draft_profile_id === values[0]).sort(
               (a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id),
             ),
           };
@@ -430,8 +430,8 @@ function createMemoryAppDatabase() {
         ) {
           if (
             !wallConfiguration ||
-            wallConfiguration.updated_at !== values[9] ||
-            deletedClimbs.has(values[10])
+            wallConfiguration.updated_at !== values[10] ||
+            deletedClimbs.has(values[11])
           ) {
             return null;
           }
@@ -448,6 +448,7 @@ function createMemoryAppDatabase() {
             rocko_approved: 0,
             description: values[6],
             is_circuit: values[7],
+            draft_profile_id: values[8],
           });
           return { id: values[0] };
         }
@@ -467,14 +468,14 @@ function createMemoryAppDatabase() {
         if (
           normalized.startsWith("update climbs set name = ?") &&
           normalized.endsWith(
-            "returning id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit",
+            "returning id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id",
           )
         ) {
-          const climb = savedClimbs.get(values[5]);
+          const climb = savedClimbs.get(values[6]);
           if (
             !climb ||
             !wallConfiguration ||
-            wallConfiguration.updated_at !== values[7]
+            wallConfiguration.updated_at !== values[8]
           ) {
             return null;
           }
@@ -483,16 +484,17 @@ function createMemoryAppDatabase() {
           climb.holds_json = values[2];
           climb.description = values[3] ?? climb.description ?? "";
           climb.is_circuit = values[4];
+          if (values[5] === 0) climb.draft_profile_id = null;
           return climb;
         }
         if (
           normalized.startsWith("update climbs set rocko_approved = ?") &&
           normalized.endsWith(
-            "returning id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit",
+            "returning id, name, grade, setter, created_at, holds_json, rocko_approved, description, is_circuit, draft_profile_id",
           )
         ) {
           const climb = savedClimbs.get(values[1]);
-          if (!climb) return null;
+          if (!climb || climb.draft_profile_id != null) return null;
           climb.rocko_approved = values[0];
           return climb;
         }
@@ -617,6 +619,7 @@ function createMemoryAppDatabase() {
             holds_json: values[5],
             rocko_approved: 0,
             is_circuit: values[7] ?? 0,
+            draft_profile_id: values[8] ?? null,
           });
           return { success: true };
         }
@@ -692,6 +695,7 @@ function createMemoryAppDatabase() {
         holds_json: JSON.stringify(climb.holds),
         rocko_approved: 0,
         is_circuit: climb.isCircuit ? 1 : 0,
+        draft_profile_id: climb.isDraft ? climb.draftOwnerId : null,
       });
     },
     seedProfile(profile) {
@@ -983,7 +987,7 @@ test("renders the climb filter controls and applies URL filters", async () => {
   );
   assert.match(
     filterOptionsSource,
-    /availableClimbs\.map\(\(\{ climb \}\) => climb\.setter\)/,
+    /availableClimbs\.filter\([\s\S]*?isClimbVisibleToProfile[\s\S]*?\.map\(\(\{ climb \}\) => climb\.setter\)/,
   );
   assert.doesNotMatch(filterOptionsSource, /loadUserProfiles/);
   assert.doesNotMatch(filterOptionsSource, /loadedAuthors/);
@@ -1137,6 +1141,7 @@ test("normalizes, serializes, and combines climb filters", () => {
     minStars: 4,
     rockoApprovedOnly: true,
     circuitsOnly: false,
+    draftsOnly: false,
     order: "ascents",
   });
   assert.equal(activeClimbFilterCount(filters), 8);
@@ -1320,6 +1325,7 @@ test("normalizes, serializes, and combines climb filters", () => {
       minStars: 0,
       rockoApprovedOnly: false,
       circuitsOnly: false,
+      draftsOnly: false,
       order: "newest",
     },
   );
@@ -2038,7 +2044,7 @@ test("preloads a selected saved climb before rendering its page", async () => {
     ),
   ]);
 
-  assert.match(pageSource, /await loadSavedClimbForPage\(climbId\)/);
+  assert.match(pageSource, /await loadSavedClimbForPage\(climbId, requestHeaders\.get\("cookie"\)\)/);
   assert.match(pageSource, /initialClimb=\{initialClimb\}/);
   assert.match(loaderSource, /handleAppDataRequest\(/);
   assert.match(loaderSource, /getD1Database\(\)/);
@@ -3048,7 +3054,7 @@ test("creates and reloads password-free user profiles", async () => {
   assert.equal(response.headers.get("allow"), "GET, POST");
 });
 
-test("soft login reuses the canonical profile and send history without storing the mode in the database", async () => {
+test("login modifiers reuse the canonical profile and send history without storing preferences in the database", async () => {
   const worker = await loadWorker();
   const database = createMemoryAppDatabase();
   const environment = createEnvironment({ DB: database });
@@ -3066,10 +3072,17 @@ test("soft login reuses the canonical profile and send history without storing t
   });
   database.seedSend({ climbKind: "saved", climbId: "soft-mode-route", profileId: sheafy.id, rating: 4, grade: "V5", sentAt: 2, updatedAt: 2 });
   const existingSend = database.sendFor("saved", "soft-mode-route", sheafy.id);
-  for (const name of ["soft Sheafy", "  SoFt   sHEAFY  "]) {
+  for (const [name, preferences] of [
+    ["soft Sheafy", { softMode: true }],
+    ["  SoFt   sHEAFY  ", { softMode: true }],
+    ["blind Sheafy", { blindMode: true }],
+    ["  BLIND   sHEAFY  ", { blindMode: true }],
+    ["blind soft Sheafy", { softMode: true, blindMode: true }],
+    ["soft blind Sheafy", { softMode: true, blindMode: true }],
+  ]) {
     const response = await login(name);
     assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).profile, { ...sheafy, softMode: true });
+    assert.deepEqual((await response.json()).profile, { ...sheafy, ...preferences });
   }
   let response = await fetchData(`/api/sends?profileId=${sheafy.id}`);
   const activity = (await response.json()).activities.find(item => item.climbId === "soft-mode-route");
@@ -3083,16 +3096,18 @@ test("soft login reuses the canonical profile and send history without storing t
   response = await fetchData("/api/profiles");
   assert.deepEqual((await response.json()).profiles, [sheafy]);
 
-  response = await login("soft New Climber");
+  response = await login("soft blind New Climber");
   assert.equal(response.status, 201);
   const newSession = (await response.json()).profile;
   assert.equal(newSession.name, "New Climber");
   assert.equal(newSession.softMode, true);
+  assert.equal(newSession.blindMode, true);
   response = await login("New Climber");
   const normalSession = (await response.json()).profile;
   assert.equal(normalSession.id, newSession.id);
   assert.equal(normalSession.softMode, undefined);
-  for (const name of ["soft", "soft ", "soft You", `soft ${"x".repeat(51)}`]) {
+  assert.equal(normalSession.blindMode, undefined);
+  for (const name of ["soft", "soft ", "soft You", `soft ${"x".repeat(51)}`, "blind", "blind soft", "blind You", `blind ${"x".repeat(51)}`]) {
     assert.equal((await login(name)).status, 400);
   }
 });

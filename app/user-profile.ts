@@ -1,15 +1,16 @@
 export const USER_PROFILE_KEY = "a-fine-wall:user-profile:v1";
 export const USER_PROFILE_COOKIE_KEY = "a-fine-wall-user-profile-v1";
 export const MAX_USER_NAME_LENGTH = 50;
-export const MAX_USER_LOGIN_LENGTH = MAX_USER_NAME_LENGTH + "soft ".length;
+export const MAX_USER_LOGIN_LENGTH = MAX_USER_NAME_LENGTH + "soft blind ".length;
 
 const profileIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 
 export type UserProfile = {
   id: string;
   name: string;
-  // A preference for this browser session, never part of the shared identity.
+  // Preferences for this browser, never part of the shared identity.
   softMode?: boolean;
+  blindMode?: boolean;
 };
 
 type StorageReader = {
@@ -32,17 +33,32 @@ export function normalizeUserName(value: unknown): string | null {
     : null;
 }
 
-export function parseUserLogin(value: unknown): { name: string; softMode: boolean } | null {
+export function parseUserLogin(value: unknown): { name: string; softMode: boolean; blindMode: boolean } | null {
   if (typeof value !== "string" || hasUnsafeNameCharacter(value)) return null;
-  const input = value.trim().replace(/\s+/g, " ");
-  const softMode = /^soft(?: |$)/i.test(input);
-  const name = normalizeUserName(softMode ? input.slice(5) : input);
-  return name ? { name, softMode } : null;
+  let input = value.trim().replace(/\s+/g, " ");
+  let softMode = false;
+  let blindMode = false;
+  let modifier: RegExpExecArray | null;
+  while ((modifier = /^(soft|blind)(?: |$)/i.exec(input))) {
+    if (modifier[1].toLowerCase() === "soft") softMode = true;
+    else blindMode = true;
+    input = input.slice(modifier[0].length);
+  }
+  const name = normalizeUserName(input);
+  return name ? { name, softMode, blindMode } : null;
 }
 
-/** Refresh shared identity details without losing this session's grade preference. */
+export function formatUserLogin(profile: UserProfile) {
+  return `${profile.softMode ? "soft " : ""}${profile.blindMode ? "blind " : ""}${profile.name}`;
+}
+
+/** Refresh shared identity details without losing this browser's preferences. */
 export function refreshUserProfile(profile: UserProfile, session: UserProfile): UserProfile {
-  return { id: profile.id, name: profile.name, ...(session.softMode === true ? { softMode: true } : {}) };
+  return {
+    id: profile.id, name: profile.name,
+    ...(session.softMode === true ? { softMode: true } : {}),
+    ...(session.blindMode === true ? { blindMode: true } : {}),
+  };
 }
 
 function hasUnsafeNameCharacter(value: string) {
@@ -74,7 +90,11 @@ export function parseUserProfile(raw: string | null): UserProfile | null {
     const name = normalizeUserName(profile.name);
     if (!isProfileId(profile.id) || !name) return null;
 
-    return { id: profile.id, name, ...(profile.softMode === true ? { softMode: true } : {}) };
+    return {
+      id: profile.id, name,
+      ...(profile.softMode === true ? { softMode: true } : {}),
+      ...(profile.blindMode === true ? { blindMode: true } : {}),
+    };
   } catch {
     return null;
   }

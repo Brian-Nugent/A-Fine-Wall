@@ -23,6 +23,7 @@ export type ClimbFilters = {
   minStars: number;
   rockoApprovedOnly: boolean;
   circuitsOnly: boolean;
+  draftsOnly: boolean;
   order: ClimbOrder;
 };
 
@@ -37,6 +38,8 @@ export type FilterableClimb = {
   outdated?: boolean;
   rockoApproved?: boolean;
   isCircuit?: boolean;
+  isDraft?: boolean;
+  draftOwnerId?: string;
   setter: string;
   holds: readonly { holdId?: string | null }[];
 };
@@ -68,6 +71,7 @@ export const DEFAULT_CLIMB_FILTERS: Readonly<ClimbFilters> = {
   minStars: MIN_FILTER_STARS,
   rockoApprovedOnly: false,
   circuitsOnly: false,
+  draftsOnly: false,
   order: "newest",
 };
 
@@ -178,6 +182,7 @@ export function normalizeClimbFilters(filters: ClimbFilters): ClimbFilters {
     minStars: normalizeStars(filters.minStars),
     rockoApprovedOnly: filters.rockoApprovedOnly === true,
     circuitsOnly: filters.circuitsOnly === true,
+    draftsOnly: filters.draftsOnly === true,
     order: normalizeOrder(filters.order),
     ...(filters.listId && holdIdPattern.test(filters.listId) ? { listId: filters.listId } : {}),
   };
@@ -213,6 +218,7 @@ export function parseClimbFilters(
     minStars: readStars(valuesFor(source, "stars")),
     rockoApprovedOnly: valuesFor(source, "rocko")[0] === "approved",
     circuitsOnly: valuesFor(source, "circuits")[0] === "only",
+    draftsOnly: valuesFor(source, "drafts")[0] === "mine",
     order: normalizeOrder(valuesFor(source, "order")[0]),
     listId: valuesFor(source, "list")[0],
   });
@@ -235,6 +241,7 @@ export function createClimbFilterSearchParams(filters: ClimbFilters) {
     searchParams.set("rocko", "approved");
   }
   if (normalized.circuitsOnly) searchParams.set("circuits", "only");
+  if (normalized.draftsOnly) searchParams.set("drafts", "mine");
   if (normalized.order !== DEFAULT_CLIMB_FILTERS.order) {
     searchParams.set("order", normalized.order);
   }
@@ -270,6 +277,7 @@ export function activeClimbFilterCount(filters: ClimbFilters) {
     Number(normalized.minStars > MIN_FILTER_STARS) +
     Number(normalized.rockoApprovedOnly) +
     Number(normalized.circuitsOnly) +
+    Number(normalized.draftsOnly) +
     Number(normalized.order !== DEFAULT_CLIMB_FILTERS.order)
   );
 }
@@ -287,7 +295,7 @@ export function hasClimbFilterConstraints(filters: ClimbFilters) {
     normalized.hideSent ||
     normalized.minStars > MIN_FILTER_STARS ||
     normalized.rockoApprovedOnly ||
-    normalized.circuitsOnly
+    normalized.circuitsOnly || normalized.draftsOnly
   );
 }
 
@@ -312,7 +320,7 @@ export function matchesClimbFilters(
   filters: ClimbFilters,
 ) {
   const normalized = normalizeClimbFilters(filters);
-  if (!normalized.showOutdated && climb.outdated === true) {
+  if (!normalized.showOutdated && climb.outdated === true && !climb.isDraft) {
     return false;
   }
 
@@ -351,6 +359,7 @@ export function matchesClimbFilters(
     return false;
   }
   if (normalized.circuitsOnly && climb.isCircuit !== true) return false;
+  if (normalized.draftsOnly && climb.isDraft !== true) return false;
 
   return true;
 }

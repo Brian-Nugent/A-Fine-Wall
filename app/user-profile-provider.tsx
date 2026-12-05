@@ -10,12 +10,12 @@ import {
   type ReactNode,
 } from "react";
 import { createUserProfile, loadUserProfile } from "./user-api";
-import { isSameUserName } from "./user-access";
 import {
   MAX_USER_NAME_LENGTH,
   MAX_USER_LOGIN_LENGTH,
   USER_PROFILE_COOKIE_KEY,
   USER_PROFILE_KEY,
+  formatUserLogin,
   parseUserLogin,
   refreshUserProfile,
   persistUserProfile,
@@ -116,7 +116,8 @@ export default function UserProfileProvider({
           setProfile((current) =>
             current?.id === refreshedProfile.id &&
             current.name === refreshedProfile.name &&
-            current.softMode === refreshedProfile.softMode
+            current.softMode === refreshedProfile.softMode &&
+            current.blindMode === refreshedProfile.blindMode
               ? current
               : refreshedProfile,
           );
@@ -167,7 +168,7 @@ export default function UserProfileProvider({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    setName(profile ? `${profile.softMode ? "soft " : ""}${profile.name}` : "");
+    setName(profile ? formatUserLogin(profile) : "");
     setError("");
     setIsEditing(true);
   }
@@ -264,7 +265,7 @@ export default function UserProfileProvider({
       </main>
     ) : null;
   const isGateOpen = status === "loading" || gate !== null;
-  const accessibleHoldColors = isSameUserName(profile?.name, "Tony Pep");
+  const accessibleHoldColors = profile?.blindMode === true;
 
   return (
     <UserProfileContext.Provider

@@ -22,13 +22,16 @@ export default function GradeBadge({
   grade,
   hasSends,
   revealed,
+  isDraft = false,
   className = "",
 }: {
   grade: string;
   hasSends: boolean;
   revealed: boolean;
+  isDraft?: boolean;
   className?: string;
 }) {
+  if (isDraft) return <span aria-label="Draft climb" className={`climb-draft-tag${className ? ` ${className}` : ""}`}>DRAFT</span>;
   const band = getGradeBand(grade);
   const color = getClimbColor(grade, hasSends);
   const label = hasSends ? bandLabels[band] : "No logged sends";

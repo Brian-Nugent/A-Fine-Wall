@@ -63,8 +63,8 @@ export default function SentClimbClient({
 
     const climbRequest: Promise<ClimbSummary | null> =
       climbKind === "saved"
-        ? loadClimb(climbId, controller.signal).then((savedClimb) =>
-            savedClimb
+        ? loadClimb(climbId, controller.signal, profile.id).then((savedClimb) =>
+            savedClimb && !savedClimb.isDraft
               ? { name: savedClimb.name, grade: savedClimb.grade }
               : null,
           )
