@@ -1,7 +1,11 @@
+import { isSameUserName } from "./user-access";
 export const USER_PROFILE_KEY = "a-fine-wall:user-profile:v1";
 export const USER_PROFILE_COOKIE_KEY = "a-fine-wall-user-profile-v1";
 export const MAX_USER_NAME_LENGTH = 50;
-export const MAX_USER_LOGIN_LENGTH = MAX_USER_NAME_LENGTH + "soft dark blind ".length;
+export const MAX_USER_LOGIN_LENGTH = MAX_USER_NAME_LENGTH + "soft dark blind onetrue ".length;
+
+const IMPOSTER_SOURCE_NAME = "Sam";
+const IMPOSTER_NAME = "imposter_sam";
 
 const profileIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 
@@ -12,6 +16,7 @@ export type UserProfile = {
   softMode?: boolean;
   blindMode?: boolean;
   darkMode?: boolean;
+  onetrue?: boolean;
 };
 
 type StorageReader = {
@@ -36,38 +41,48 @@ export function normalizeUserName(value: unknown): string | null {
 
 export function parseUserLogin(
   value: unknown,
-): { name: string; softMode: boolean; darkMode: boolean; blindMode: boolean } | null {
+): { name: string; softMode: boolean; darkMode: boolean; blindMode: boolean; onetrue?: true } | null {
   if (typeof value !== "string" || hasUnsafeNameCharacter(value)) return null;
   let input = value.trim().replace(/\s+/g, " ");
   let softMode = false;
   let darkMode = false;
   let blindMode = false;
-  // Each mode prefix may appear once, in any order.
+  let onetrue = false;
+  // Each prefix may appear once, in any order.
   for (;;) {
-    const modifier = /^(soft|dark|blind)(?: |$)/i.exec(input);
+    const modifier = /^(soft|dark|blind|onetrue)(?: |$)/i.exec(input);
     if (!modifier) break;
     const prefix = modifier[1].toLowerCase();
     if (prefix === "soft" && !softMode) softMode = true;
     else if (prefix === "dark" && !darkMode) darkMode = true;
     else if (prefix === "blind" && !blindMode) blindMode = true;
+    else if (prefix === "onetrue" && !onetrue) onetrue = true;
     else break;
     input = input.slice(modifier[0].length);
   }
-  const name = normalizeUserName(input);
-  return name ? { name, softMode, darkMode, blindMode } : null;
+  let name = normalizeUserName(input);
+  if (!name) return null;
+  const isSam = isSameUserName(name, IMPOSTER_SOURCE_NAME);
+  if (isSam && !onetrue) name = IMPOSTER_NAME;
+  return { name, softMode, darkMode, blindMode, ...(isSam && onetrue ? { onetrue: true as const } : {}) };
 }
 
 /** Session-only mode flags carried alongside the shared identity. */
-export function sessionModes(value: { softMode?: unknown; darkMode?: unknown; blindMode?: unknown }) {
+export function sessionModes(value: { softMode?: unknown; darkMode?: unknown; blindMode?: unknown; onetrue?: unknown }) {
   return {
     ...(value.softMode === true ? { softMode: true } : {}),
     ...(value.darkMode === true ? { darkMode: true } : {}),
     ...(value.blindMode === true ? { blindMode: true } : {}),
+    ...(value.onetrue === true ? { onetrue: true } : {}),
   };
 }
 
+export function isImpostorSession(profile: Pick<UserProfile, "name" | "onetrue">) {
+  return profile.onetrue !== true && isSameUserName(profile.name, IMPOSTER_SOURCE_NAME);
+}
+
 export function formatUserLogin(profile: UserProfile) {
-  return `${profile.softMode ? "soft " : ""}${profile.darkMode ? "dark " : ""}${profile.blindMode ? "blind " : ""}${profile.name}`;
+  return `${profile.softMode ? "soft " : ""}${profile.darkMode ? "dark " : ""}${profile.blindMode ? "blind " : ""}${profile.onetrue ? "onetrue " : ""}${profile.name}`;
 }
 
 /** Refresh shared identity details without losing this session's mode preferences. */
@@ -104,7 +119,8 @@ export function parseUserProfile(raw: string | null): UserProfile | null {
     const name = normalizeUserName(profile.name);
     if (!isProfileId(profile.id) || !name) return null;
 
-    return { id: profile.id, name, ...sessionModes(profile) };
+    const session = { id: profile.id, name, ...sessionModes(profile) };
+    return isImpostorSession(session) ? null : session;
   } catch {
     return null;
   }

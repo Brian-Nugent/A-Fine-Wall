@@ -79,7 +79,7 @@ test("blind login accepts a separate case-insensitive prefix and combines with s
     assert.deepEqual(parseUserLogin(`${modes} Tony Pep`), { name: "Tony Pep", softMode: true, blindMode: true, darkMode: true });
   }
   assert.deepEqual(parseUserLogin("Blindness"), { name: "Blindness", softMode: false, blindMode: false, darkMode: false });
-  const longest = `soft dark blind ${"x".repeat(MAX_USER_NAME_LENGTH)}`;
+  const longest = `soft dark blind onetrue ${"x".repeat(MAX_USER_NAME_LENGTH)}`;
   assert.equal(longest.length, MAX_USER_LOGIN_LENGTH);
   assert.equal(parseUserLogin(longest).name.length, MAX_USER_NAME_LENGTH);
   for (const input of ["blind", "soft blind", "blind soft", "blind You", "blind Bad\nName", "blind Bad\u200bName", `blind ${"x".repeat(51)}`]) {
