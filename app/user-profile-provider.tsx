@@ -16,6 +16,7 @@ import {
   USER_PROFILE_COOKIE_KEY,
   USER_PROFILE_KEY,
   formatUserLogin,
+  isImpostorSession,
   parseUserLogin,
   refreshUserProfile,
   persistUserProfile,
@@ -106,7 +107,10 @@ export default function UserProfileProvider({
         .then((currentProfile) => {
           // A same-user mode change is also a new login: ignore older refreshes.
           if (!isActive || activeProfile.current !== sessionProfile) return;
-          if (!currentProfile) {
+          const refreshedProfile = currentProfile
+            ? refreshUserProfile(currentProfile, sessionProfile)
+            : null;
+          if (!refreshedProfile || isImpostorSession(refreshedProfile)) {
             try {
               removeUserProfile(window.localStorage);
             } catch {
@@ -118,7 +122,6 @@ export default function UserProfileProvider({
             return;
           }
 
-          const refreshedProfile = refreshUserProfile(currentProfile, sessionProfile);
           activeProfile.current = refreshedProfile;
           setProfile((current) =>
             current?.id === refreshedProfile.id &&

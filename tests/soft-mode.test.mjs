@@ -3,7 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  MAX_USER_NAME_LENGTH, parseUserLogin, parseUserProfile, parseUserProfileCookie,
+  formatUserLogin, isImpostorSession, MAX_USER_NAME_LENGTH, parseUserLogin, parseUserProfile, parseUserProfileCookie,
   persistUserProfile, readUserProfile, refreshUserProfile, serializeUserProfileCookie,
   USER_PROFILE_COOKIE_KEY,
 } from "../app/user-profile.ts";
@@ -29,6 +29,40 @@ test("soft login recognizes a separate, case-insensitive prefix and validates th
   for (const invalid of [null, "", "soft", "soft   ", "soft You", "soft Bad\nName", "soft Bad\u200bName", `soft ${"x".repeat(51)}`]) {
     assert.equal(parseUserLogin(invalid), null);
   }
+});
+
+test("Sam without the onetrue prefix becomes imposter_sam", () => {
+  const modes = { softMode: false, blindMode: false, darkMode: false };
+  for (const name of ["Sam", "sam", "  SAM ", "soft Sam"]) {
+    assert.equal(parseUserLogin(name)?.name, "imposter_sam");
+  }
+  assert.deepEqual(parseUserLogin("onetrue Sam"), { name: "Sam", ...modes, onetrue: true });
+  assert.deepEqual(parseUserLogin("ONETRUE sam"), { name: "sam", ...modes, onetrue: true });
+  assert.deepEqual(parseUserLogin("dark onetrue Sam"), { name: "Sam", ...modes, darkMode: true, onetrue: true });
+  assert.deepEqual(parseUserLogin("onetrue soft Sam"), { name: "Sam", ...modes, softMode: true, onetrue: true });
+  assert.deepEqual(parseUserLogin("onetrue Sheafy"), { name: "Sheafy", ...modes });
+  assert.deepEqual(parseUserLogin("Samantha"), { name: "Samantha", ...modes });
+  assert.deepEqual(parseUserLogin("imposter_sam"), { name: "imposter_sam", ...modes });
+  assert.equal(parseUserLogin("onetrue"), null);
+});
+
+test("saved Sam sessions without the onetrue flag are signed out", () => {
+  const sam = { id: "profile-sam", name: "Sam" };
+  const trueSam = { ...sam, onetrue: true };
+  const values = new Map();
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+  persistUserProfile(storage, sam);
+  assert.equal(readUserProfile(storage), null);
+  assert.equal(parseUserProfileCookie(`${USER_PROFILE_COOKIE_KEY}=${serializeUserProfileCookie({ ...sam, darkMode: true })}`), null);
+  assert.equal(parseUserProfile(JSON.stringify({ ...sam, name: "sam", onetrue: "true" })), null);
+  assert.equal(isImpostorSession(refreshUserProfile(sam, { ...sheafy, id: sam.id })), true);
+  persistUserProfile(storage, trueSam);
+  assert.deepEqual(readUserProfile(storage), trueSam);
+  assert.deepEqual(parseUserProfileCookie(`${USER_PROFILE_COOKIE_KEY}=${serializeUserProfileCookie(trueSam)}`), trueSam);
+  assert.deepEqual(refreshUserProfile(sam, trueSam), trueSam);
+  assert.equal(formatUserLogin({ ...trueSam, darkMode: true }), "dark onetrue Sam");
+  assert.deepEqual(parseUserLogin(formatUserLogin({ ...trueSam, darkMode: true })), { name: "Sam", softMode: false, blindMode: false, darkMode: true, onetrue: true });
+  assert.deepEqual(readUserProfile({ getItem: () => JSON.stringify({ id: "imp", name: "imposter_sam" }) }), { id: "imp", name: "imposter_sam" });
 });
 
 test("soft mode survives storage, cookies, and identity refresh; ordinary login clears it", () => {
