@@ -1,3 +1,4 @@
+import { wallFetch } from "../wall-request";
 import {
   parseClimbActivityDetailPayload,
   parseClimbActivitiesPayload,
@@ -20,7 +21,7 @@ export async function loadClimbActivities(
   signal?: AbortSignal,
 ) {
   const searchParams = new URLSearchParams({ profileId });
-  const response = await fetch(`${SENDS_ENDPOINT}?${searchParams}`, {
+  const response = await wallFetch(`${SENDS_ENDPOINT}?${searchParams}`, {
     cache: "no-store",
     signal,
   });
@@ -45,7 +46,7 @@ export async function loadClimbActivityDetail(
     climbKind: reference.climbKind,
     climbId: reference.climbId,
   });
-  const response = await fetch(`${SENDS_ENDPOINT}?${searchParams}`, {
+  const response = await wallFetch(`${SENDS_ENDPOINT}?${searchParams}`, {
     cache: "no-store",
     signal,
   });
@@ -69,7 +70,7 @@ export async function saveClimbSend(
   grade: string,
   rating: number,
 ): Promise<ClimbActivity> {
-  const response = await fetch(SENDS_ENDPOINT, {
+  const response = await wallFetch(SENDS_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...reference, profileId, grade, rating }),
@@ -91,7 +92,7 @@ export async function removeClimbSend(
   reference: ClimbReference,
   profileId: string,
 ) {
-  const response = await fetch(SENDS_ENDPOINT, {
+  const response = await wallFetch(SENDS_ENDPOINT, {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...reference, profileId }),

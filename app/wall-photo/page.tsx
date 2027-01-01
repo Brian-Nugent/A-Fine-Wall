@@ -4,7 +4,6 @@
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
-  DEFAULT_WALL_PHOTO,
   WALL_PHOTO_ENDPOINT,
   WALL_DISPLAY_PHOTO_ENDPOINT,
 } from "../climbs/wall-photo";
@@ -13,7 +12,8 @@ import {
   ACTIVE_USER_PROFILE_HEADER,
   isAdminUser,
 } from "../user-access";
-import { useActiveUser } from "../user-profile-provider";
+import { useActiveUser, useActiveWall } from "../user-profile-provider";
+import { wallFetch, wallUrl } from "../wall-request";
 
 const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
 const supportedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -24,9 +24,10 @@ function formatMegabytes(bytes: number) {
 
 export default function WallPhotoPage() {
   const { profile } = useActiveUser();
+  const wall = useActiveWall();
   const fileInput = useRef<HTMLInputElement | null>(null);
   const previewObjectUrl = useRef<string | null>(null);
-  const [previewSrc, setPreviewSrc] = useState(WALL_PHOTO_ENDPOINT);
+  const [previewSrc, setPreviewSrc] = useState(wallUrl(WALL_PHOTO_ENDPOINT, wall.id, true));
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -40,7 +41,7 @@ export default function WallPhotoPage() {
     [],
   );
 
-  function clearSelectedPhoto(nextPreview = WALL_PHOTO_ENDPOINT) {
+  function clearSelectedPhoto(nextPreview = wallUrl(WALL_PHOTO_ENDPOINT, wall.id, true)) {
     if (previewObjectUrl.current) {
       URL.revokeObjectURL(previewObjectUrl.current);
       previewObjectUrl.current = null;
@@ -82,14 +83,14 @@ export default function WallPhotoPage() {
     setIsSaving(true);
     try {
       const displayPhoto = await createDisplayPhoto(selectedFile).catch(() => null);
-      const response = await fetch(WALL_PHOTO_ENDPOINT, {
+      const response = await wallFetch(WALL_PHOTO_ENDPOINT, {
         method: "POST",
         headers: {
           "Content-Type": selectedFile.type,
           [ACTIVE_USER_PROFILE_HEADER]: profile.id,
         },
         body: selectedFile,
-      });
+      }, wall.id);
       const result = (await response.json().catch(() => null)) as {
         error?: string;
       } | null;
@@ -101,7 +102,7 @@ export default function WallPhotoPage() {
       const sourceEtag = response.headers.get("ETag");
       if (displayPhoto && sourceEtag) {
         // An optimization failure still leaves a usable full-resolution wall.
-        await fetch(WALL_DISPLAY_PHOTO_ENDPOINT, {
+        await wallFetch(WALL_DISPLAY_PHOTO_ENDPOINT, {
           method: "POST",
           headers: {
             "Content-Type": displayPhoto.type,
@@ -109,7 +110,7 @@ export default function WallPhotoPage() {
             [ACTIVE_USER_PROFILE_HEADER]: profile.id,
           },
           body: displayPhoto,
-        }).catch(() => null);
+        }, wall.id).catch(() => null);
       }
 
       window.location.assign("/wall-holds?from=photo");
@@ -173,9 +174,9 @@ export default function WallPhotoPage() {
           onError={(event) => {
             if (selectedFile) {
               setError("This image could not be previewed. Choose another photo.");
-              clearSelectedPhoto(DEFAULT_WALL_PHOTO);
-            } else if (!event.currentTarget.src.endsWith(DEFAULT_WALL_PHOTO)) {
-              setPreviewSrc(DEFAULT_WALL_PHOTO);
+              clearSelectedPhoto(wall.defaultPhoto);
+            } else if (!event.currentTarget.src.endsWith(wall.defaultPhoto)) {
+              setPreviewSrc(wall.defaultPhoto);
             }
           }}
           src={previewSrc}

@@ -17,6 +17,11 @@
       "database_name": "a-fine-wall-db",
       "database_id": "461f66f8-4196-4501-ac76-8e9576d19248",
       "migrations_dir": "drizzle"
+    },
+    {
+      "binding": "ERIC_DB",
+      "database_name": "a-fine-wall-eric-db",
+      "migrations_dir": "drizzle"
     }
   ],
   "r2_buckets": [
@@ -31,6 +36,11 @@
         "binding": "DB",
         "database_name": "a-fine-wall-test-db",
         "database_id": "8e6c04fc-d17b-4af2-a9cd-149fd663a8ea",
+        "migrations_dir": "drizzle"
+      },
+      {
+        "binding": "ERIC_DB",
+        "database_name": "a-fine-wall-eric-test-db",
         "migrations_dir": "drizzle"
       }
     ],

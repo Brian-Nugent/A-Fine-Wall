@@ -1,6 +1,8 @@
 import { isHoldOutline, type HoldPoint } from "./hold-geometry";
 import { isClimbDescription } from "./climb-description";
 import { hasValidCircuitHolds, isCircuitOrder } from "./climb-circuits";
+import { activeWallId } from "../wall-request";
+import { wallStorageKey, type WallId } from "../walls";
 
 export const SAVED_CLIMBS_KEY = "a-fine-wall:saved-climbs:v1";
 export const CLIMB_GRADES = Array.from(
@@ -181,8 +183,8 @@ export function parseSavedClimbs(raw: string | null): SavedClimb[] {
   }
 }
 
-export function readSavedClimbs(storage: StorageReader): SavedClimb[] {
-  return parseSavedClimbs(storage.getItem(SAVED_CLIMBS_KEY));
+export function readSavedClimbs(storage: StorageReader, wallId: WallId = activeWallId()): SavedClimb[] {
+  return parseSavedClimbs(storage.getItem(wallStorageKey(SAVED_CLIMBS_KEY, wallId)));
 }
 
 export function addSavedClimb(
@@ -208,24 +210,27 @@ export function attributeSavedClimb(
 export function persistSavedClimbs(
   storage: StorageWriter,
   climbs: readonly SavedClimb[],
+  wallId: WallId = activeWallId(),
 ) {
-  storage.setItem(SAVED_CLIMBS_KEY, JSON.stringify(climbs));
+  storage.setItem(wallStorageKey(SAVED_CLIMBS_KEY, wallId), JSON.stringify(climbs));
 }
 
 export function persistSavedClimb(
   storage: StorageWriter,
   climb: SavedClimb,
+  wallId: WallId = activeWallId(),
 ): SavedClimb[] {
-  const next = addSavedClimb(readSavedClimbs(storage), climb);
-  storage.setItem(SAVED_CLIMBS_KEY, JSON.stringify(next));
+  const next = addSavedClimb(readSavedClimbs(storage, wallId), climb);
+  storage.setItem(wallStorageKey(SAVED_CLIMBS_KEY, wallId), JSON.stringify(next));
   return next;
 }
 
 export function removeSavedClimb(
   storage: StorageWriter,
   climbId: string,
+  wallId: WallId = activeWallId(),
 ): SavedClimb[] {
-  const next = readSavedClimbs(storage).filter((climb) => climb.id !== climbId);
-  storage.setItem(SAVED_CLIMBS_KEY, JSON.stringify(next));
+  const next = readSavedClimbs(storage, wallId).filter((climb) => climb.id !== climbId);
+  storage.setItem(wallStorageKey(SAVED_CLIMBS_KEY, wallId), JSON.stringify(next));
   return next;
 }

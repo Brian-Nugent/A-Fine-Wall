@@ -4,6 +4,8 @@ import {
   sessionModes,
   type UserProfile,
 } from "./user-profile";
+import { activeWallId, wallFetch } from "./wall-request";
+import type { WallId } from "./walls";
 
 export const PROFILES_ENDPOINT = "/api/profiles";
 
@@ -46,37 +48,39 @@ async function profileError(response: Response, fallback: string) {
     : fallback;
 }
 
-export async function createUserProfile(name: string): Promise<UserProfile> {
-  const response = await fetch(PROFILES_ENDPOINT, {
+export async function createUserProfile(name: string, wallId: WallId = activeWallId()): Promise<UserProfile> {
+  const response = await wallFetch(PROFILES_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
-  });
+  }, wallId);
   if (!response.ok) {
     throw new Error(await profileError(response, "Your name could not be saved."));
   }
 
   const profile = parseProfilePayload(await response.json());
   if (!profile) throw new Error("Your name could not be saved.");
-  return profile;
+  return wallId === "eric" ? { ...profile, wallId } : profile;
 }
 
 export async function loadUserProfile(
   id: string,
   signal?: AbortSignal,
+  wallId: WallId = activeWallId(),
 ): Promise<UserProfile | null> {
-  const response = await fetch(
+  const response = await wallFetch(
     `${PROFILES_ENDPOINT}/${encodeURIComponent(id)}`,
-    { cache: "no-store", signal },
+    { cache: "no-store", signal }, wallId,
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Your saved name could not be checked.");
 
-  return parseProfilePayload(await response.json());
+  const profile = parseProfilePayload(await response.json());
+  return profile && wallId === "eric" ? { ...profile, wallId } : profile;
 }
 
 export async function loadUserProfiles(signal?: AbortSignal) {
-  const response = await fetch(PROFILES_ENDPOINT, {
+  const response = await wallFetch(PROFILES_ENDPOINT, {
     cache: "no-store",
     signal,
   });

@@ -1,5 +1,7 @@
+import { wallFetch } from "../wall-request";
 import { isSavedClimb, type SavedClimb } from "./saved-climbs";
 import { ACTIVE_USER_PROFILE_HEADER } from "../user-access";
+import type { WallId } from "../walls";
 
 export const CLIMBS_ENDPOINT = "/api/climbs";
 
@@ -31,12 +33,12 @@ function parseClimbsPayload(value: unknown): SavedClimb[] | null {
   return Array.isArray(climbs) && climbs.every(isSavedClimb) ? climbs : null;
 }
 
-export async function loadClimbs(signal?: AbortSignal, profileId?: string) {
-  const response = await fetch(CLIMBS_ENDPOINT, {
+export async function loadClimbs(signal?: AbortSignal, profileId?: string, wallId?: WallId) {
+  const response = await wallFetch(CLIMBS_ENDPOINT, {
     cache: "no-store",
     signal,
     ...(profileId ? { headers: { [ACTIVE_USER_PROFILE_HEADER]: profileId } } : {}),
-  });
+  }, wallId);
   if (!response.ok) throw new Error("Climbs could not be loaded.");
 
   const climbs = parseClimbsPayload(await response.json());
@@ -44,12 +46,12 @@ export async function loadClimbs(signal?: AbortSignal, profileId?: string) {
   return climbs;
 }
 
-export async function loadClimb(id: string, signal?: AbortSignal, profileId?: string) {
-  const response = await fetch(
+export async function loadClimb(id: string, signal?: AbortSignal, profileId?: string, wallId?: WallId) {
+  const response = await wallFetch(
     `${CLIMBS_ENDPOINT}/${encodeURIComponent(id)}`,
     { cache: "no-store", signal,
       ...(profileId ? { headers: { [ACTIVE_USER_PROFILE_HEADER]: profileId } } : {}),
-    },
+    }, wallId,
   );
   if (response.status === 404) return null;
   if (!response.ok) {
@@ -72,7 +74,7 @@ export async function saveClimb(
   climb: SavedClimb,
   expectedWallUpdatedAt: number,
   profileId: string,
-  options: { signal?: AbortSignal; sendRating?: number } = {},
+  options: { signal?: AbortSignal; sendRating?: number; wallId?: WallId } = {},
 ) {
   const climbPayload = {
     id: climb.id,
@@ -85,7 +87,7 @@ export async function saveClimb(
     isCircuit: climb.isCircuit,
     isDraft: climb.isDraft,
   };
-  const response = await fetch(CLIMBS_ENDPOINT, {
+  const response = await wallFetch(CLIMBS_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -95,7 +97,7 @@ export async function saveClimb(
       sendRating: options.sendRating,
     }),
     signal: options.signal,
-  });
+  }, options.wallId);
   const payload: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -117,7 +119,7 @@ export async function updateClimb(
   expectedWallUpdatedAt: number,
   profileId: string,
 ) {
-  const response = await fetch(
+  const response = await wallFetch(
     `${CLIMBS_ENDPOINT}/${encodeURIComponent(climb.id)}`,
     {
       method: "PUT",
@@ -151,7 +153,7 @@ export async function updateClimb(
 }
 
 export async function deleteClimb(id: string, profileId: string) {
-  const response = await fetch(
+  const response = await wallFetch(
     `${CLIMBS_ENDPOINT}/${encodeURIComponent(id)}`,
     {
       method: "DELETE",
@@ -175,7 +177,7 @@ export async function setRockoApproval(
   profileId: string,
   rockoApproved: boolean,
 ) {
-  const response = await fetch(
+  const response = await wallFetch(
     `${CLIMBS_ENDPOINT}/${encodeURIComponent(id)}/rocko-approval`,
     {
       method: "PUT",

@@ -5,6 +5,8 @@
 import { useId, useState, type ImgHTMLAttributes } from "react";
 import type { HoldGeometry } from "./hold-geometry";
 import { outlinePoints } from "./hold-outlines";
+import { useActiveWall } from "../user-profile-provider";
+import { wallUrl } from "../wall-request";
 
 export const WALL_PHOTO_ENDPOINT = "/api/wall-photo";
 export const WALL_DISPLAY_PHOTO_ENDPOINT = `${WALL_PHOTO_ENDPOINT}?view=display`;
@@ -20,7 +22,8 @@ type WallPhotoProps = Omit<
 };
 
 export default function WallPhoto({ alt, highlightedHolds = [], original = false, className = "", ...props }: WallPhotoProps) {
-  const [src, setSrc] = useState(original ? WALL_PHOTO_ENDPOINT : WALL_DISPLAY_PHOTO_ENDPOINT);
+  const wall = useActiveWall();
+  const [src, setSrc] = useState(wallUrl(original ? WALL_PHOTO_ENDPOINT : WALL_DISPLAY_PHOTO_ENDPOINT, wall.id, true));
   const maskId = `hold-highlights-${useId()}`;
   const outlinedHolds = highlightedHolds.filter(hold => hold.outline);
 
@@ -31,7 +34,7 @@ export default function WallPhoto({ alt, highlightedHolds = [], original = false
         alt={alt}
         className={`${className}${outlinedHolds.length ? " wall-photo--masked" : ""}`.trim()}
         onError={() => {
-          if (src !== DEFAULT_WALL_PHOTO) setSrc(DEFAULT_WALL_PHOTO);
+          if (src !== wall.defaultPhoto) setSrc(wall.defaultPhoto);
         }}
         src={src}
       />

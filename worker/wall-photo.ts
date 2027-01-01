@@ -1,5 +1,6 @@
 import { ACTIVE_USER_PROFILE_HEADER } from "../app/user-access";
 import { isAdminProfileId } from "./app-data";
+import type { WallId } from "../app/walls";
 
 export const WALL_PHOTO_PATH = "/api/wall-photo";
 export const MAX_WALL_PHOTO_BYTES = 20 * 1024 * 1024;
@@ -9,8 +10,8 @@ const MAX_DISPLAY_PHOTO_BYTES = 2 * 1024 * 1024;
 
 // Associate each derivative with its source, so a new wall can never use an
 // older wall's display photo, even if uploads overlap or optimization fails.
-export function wallDisplayPhotoKey(sourceEtag: string) {
-  return `wall/display/${encodeURIComponent(sourceEtag)}`;
+export function wallDisplayPhotoKey(sourceEtag: string, wallId: WallId = "fine") {
+  return `${wallId === "fine" ? "wall" : `walls/${wallId}`}/display/${encodeURIComponent(sourceEtag)}`;
 }
 const supportedImageTypes = new Set([
   "image/jpeg",
@@ -78,7 +79,9 @@ export async function handleWallPhotoRequest(
   request: Request,
   bucket: WallPhotoBucket | undefined,
   db: D1Database | undefined,
+  wallId: WallId = "fine",
 ): Promise<Response> {
+  const wallPhotoKey = wallId === "fine" ? WALL_PHOTO_KEY : `walls/${wallId}/current`;
   if (!bucket) {
     return jsonError("Wall photo storage is unavailable.", 503);
   }
@@ -89,11 +92,11 @@ export async function handleWallPhotoRequest(
       let object: WallPhotoObject | null;
       const read = (key: string) => request.method === "HEAD" ? bucket.head(key) : bucket.get(key);
       if (display) {
-        const source = await bucket.head(WALL_PHOTO_KEY);
-        object = source?.httpEtag ? await read(wallDisplayPhotoKey(source.httpEtag)) : null;
-        if (!object && source) object = await read(WALL_PHOTO_KEY);
+        const source = await bucket.head(wallPhotoKey);
+        object = source?.httpEtag ? await read(wallDisplayPhotoKey(source.httpEtag, wallId)) : null;
+        if (!object && source) object = await read(wallPhotoKey);
       } else {
-        object = await read(WALL_PHOTO_KEY);
+        object = await read(wallPhotoKey);
       }
       if (!object) {
         return new Response(null, {
@@ -175,16 +178,16 @@ export async function handleWallPhotoRequest(
         return jsonError("This file is not a valid JPG, PNG, or WebP image.", 415);
       }
 
-      let key = WALL_PHOTO_KEY;
+      let key = wallPhotoKey;
       if (display) {
         if (bytes.byteLength > MAX_DISPLAY_PHOTO_BYTES) {
           return jsonError("The display photo must be 2 MB or smaller.", 413);
         }
-        const source = await bucket.head(WALL_PHOTO_KEY);
+        const source = await bucket.head(wallPhotoKey);
         if (!source?.httpEtag || request.headers.get("If-Match") !== source.httpEtag) {
           return jsonError("The wall photo changed. Please upload it again.", 412);
         }
-        key = wallDisplayPhotoKey(source.httpEtag);
+        key = wallDisplayPhotoKey(source.httpEtag, wallId);
       }
       const uploaded = await bucket.put(key, bytes, {
         httpMetadata: { contentType },
@@ -218,7 +221,7 @@ export async function handleWallPhotoRequest(
         return jsonError("Only Admin can change the wall setup.", 403);
       }
 
-      await bucket.delete(WALL_PHOTO_KEY);
+      await bucket.delete(wallPhotoKey);
       return new Response(null, { status: 204 });
     }
 

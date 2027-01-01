@@ -1,4 +1,6 @@
 import { isProfileId } from "../user-profile";
+import { activeWallId } from "../wall-request";
+import { wallStorageKey } from "../walls";
 import type { NavigationClimbReference } from "./climb-navigation-snapshot";
 
 export const CLIMB_LIST_POSITION_KEY = "a-fine-wall:climb-list-position:v1";
@@ -28,7 +30,7 @@ export function readClimbListPosition(
   now = Date.now(),
 ): ClimbListPosition | null {
   try {
-    const raw = host.sessionStorage.getItem(CLIMB_LIST_POSITION_KEY);
+    const raw = host.sessionStorage.getItem(wallStorageKey(CLIMB_LIST_POSITION_KEY, activeWallId()));
     if (!raw || raw.length > 64_000) return null;
     const value = JSON.parse(raw);
     if (
@@ -56,7 +58,7 @@ export function rememberClimbListPosition(
 ) {
   try {
     host.sessionStorage.setItem(
-      CLIMB_LIST_POSITION_KEY,
+      wallStorageKey(CLIMB_LIST_POSITION_KEY, activeWallId()),
       JSON.stringify({ ...position, savedAt }),
     );
   } catch {
@@ -76,7 +78,7 @@ export function restoreClimbListPosition(host: Window, position: ClimbListPositi
     behavior: "instant",
   });
   try {
-    host.sessionStorage.removeItem(CLIMB_LIST_POSITION_KEY);
+    host.sessionStorage.removeItem(wallStorageKey(CLIMB_LIST_POSITION_KEY, activeWallId()));
   } catch {
     // The component also guards against restoring more than once.
   }

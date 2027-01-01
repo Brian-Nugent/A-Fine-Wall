@@ -1,4 +1,5 @@
 import { isSameUserName } from "./user-access";
+import { isWallId, type WallId } from "./walls";
 export const USER_PROFILE_KEY = "a-fine-wall:user-profile:v1";
 export const USER_PROFILE_COOKIE_KEY = "a-fine-wall-user-profile-v1";
 export const MAX_USER_NAME_LENGTH = 50;
@@ -12,6 +13,7 @@ const profileIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 export type UserProfile = {
   id: string;
   name: string;
+  wallId?: WallId;
   // Preferences for this browser, never part of the shared identity.
   softMode?: boolean;
   blindMode?: boolean;
@@ -68,12 +70,13 @@ export function parseUserLogin(
 }
 
 /** Session-only mode flags carried alongside the shared identity. */
-export function sessionModes(value: { softMode?: unknown; darkMode?: unknown; blindMode?: unknown; onetrue?: unknown }) {
+export function sessionModes(value: { softMode?: unknown; darkMode?: unknown; blindMode?: unknown; onetrue?: unknown; wallId?: unknown }) {
   return {
     ...(value.softMode === true ? { softMode: true } : {}),
     ...(value.darkMode === true ? { darkMode: true } : {}),
     ...(value.blindMode === true ? { blindMode: true } : {}),
     ...(value.onetrue === true ? { onetrue: true } : {}),
+    ...(value.wallId === "eric" ? { wallId: "eric" as const } : {}),
   };
 }
 
@@ -117,7 +120,7 @@ export function parseUserProfile(raw: string | null): UserProfile | null {
 
     const profile = value as Record<string, unknown>;
     const name = normalizeUserName(profile.name);
-    if (!isProfileId(profile.id) || !name) return null;
+    if (!isProfileId(profile.id) || !name || (profile.wallId !== undefined && !isWallId(profile.wallId))) return null;
 
     const session = { id: profile.id, name, ...sessionModes(profile) };
     return isImpostorSession(session) ? null : session;

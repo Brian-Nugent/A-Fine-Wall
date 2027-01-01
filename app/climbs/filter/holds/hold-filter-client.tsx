@@ -17,7 +17,7 @@ import WallPhoto from "../../wall-photo";
 import HoldOutlines from "../../hold-outlines";
 import { findHoldAtPoint } from "../../hold-geometry";
 import { isAdminUser } from "../../../user-access";
-import { useActiveUser } from "../../../user-profile-provider";
+import { useActiveUser, useActiveWall } from "../../../user-profile-provider";
 
 export default function HoldFilterClient({
   initialFilters,
@@ -25,6 +25,7 @@ export default function HoldFilterClient({
   initialFilters: ClimbFilters;
 }) {
   const { profile } = useActiveUser();
+  const wall = useActiveWall();
   const [wallHolds, setWallHolds] = useState<WallHold[]>([]);
   const [selectedHoldIds, setSelectedHoldIds] = useState(
     initialFilters.holdIds,
@@ -171,7 +172,7 @@ export default function HoldFilterClient({
           );
         })}
         <figcaption className="sr-only">
-          Preset hold spots on A Fine Wall. {selectedHoldIds.length} of{" "}
+          Preset hold spots on {wall.name}. {selectedHoldIds.length} of{" "}
           {wallHolds.length} holds selected. Selected holds have blue outlines.
         </figcaption>
       </figure>

@@ -1,3 +1,6 @@
+import { activeWallId } from "../wall-request";
+import { wallStorageKey } from "../walls";
+
 export const CLIMB_NAVIGATION_SNAPSHOT_KEY =
   "a-fine-wall:climb-navigation:v1";
 
@@ -116,7 +119,7 @@ export function readClimbNavigationSnapshot(
 ) {
   try {
     return parseClimbNavigationSnapshot(
-      storage.getItem(CLIMB_NAVIGATION_SNAPSHOT_KEY),
+      storage.getItem(wallStorageKey(CLIMB_NAVIGATION_SNAPSHOT_KEY, activeWallId())),
       profileId,
       filters,
       now,
@@ -175,7 +178,7 @@ export function writeClimbNavigationSnapshot(
     if (serialized.length > MAX_SNAPSHOT_LENGTH) return false;
 
     storage.setItem(
-      CLIMB_NAVIGATION_SNAPSHOT_KEY,
+      wallStorageKey(CLIMB_NAVIGATION_SNAPSHOT_KEY, activeWallId()),
       serialized,
     );
     return true;
@@ -206,7 +209,7 @@ export function writeSessionClimbNavigationSnapshot(
 
 export function clearClimbNavigationSnapshot(storage: StorageWriter) {
   try {
-    storage.removeItem(CLIMB_NAVIGATION_SNAPSHOT_KEY);
+    storage.removeItem(wallStorageKey(CLIMB_NAVIGATION_SNAPSHOT_KEY, activeWallId()));
   } catch {
     // A blocked session store has no usable snapshot to clear.
   }

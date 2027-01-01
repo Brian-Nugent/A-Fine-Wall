@@ -1,3 +1,5 @@
+import { wallFetch } from "../wall-request";
+import type { WallId } from "../walls";
 import { isHoldOutline, type HoldPoint } from "./hold-geometry";
 
 export const WALL_HOLDS_ENDPOINT = "/api/wall-holds";
@@ -195,12 +197,12 @@ export function createWallHold(): WallHold {
   };
 }
 
-export async function loadWallHoldMap(signal?: AbortSignal): Promise<WallHoldMap> {
-  const response = await fetch(WALL_HOLDS_ENDPOINT, {
+export async function loadWallHoldMap(signal?: AbortSignal, wallId?: WallId): Promise<WallHoldMap> {
+  const response = await wallFetch(WALL_HOLDS_ENDPOINT, {
     cache: "no-store",
     headers: { Accept: "application/json" },
     signal,
-  });
+  }, wallId);
 
   if (!response.ok) {
     throw new Error(
@@ -211,8 +213,8 @@ export async function loadWallHoldMap(signal?: AbortSignal): Promise<WallHoldMap
   return parseWallHoldMap(await response.json());
 }
 
-export async function loadWallHolds(signal?: AbortSignal): Promise<WallHold[]> {
-  return (await loadWallHoldMap(signal)).holds;
+export async function loadWallHolds(signal?: AbortSignal, wallId?: WallId): Promise<WallHold[]> {
+  return (await loadWallHoldMap(signal, wallId)).holds;
 }
 
 export async function saveWallHolds(
@@ -221,7 +223,7 @@ export async function saveWallHolds(
   profileId: string,
 ): Promise<WallHoldMap> {
   const normalized = parseWallHolds([...holds]);
-  const response = await fetch(WALL_HOLDS_ENDPOINT, {
+  const response = await wallFetch(WALL_HOLDS_ENDPOINT, {
     method: "PUT",
     headers: {
       Accept: "application/json",
