@@ -1,6 +1,8 @@
 /** Cloudflare Worker entry point for A Fine Wall. */
 import handler from "vinext/server/app-router-entry";
-import { handleAppDataRequest, isAppDataPath } from "./app-data";
+import { isAppDataPath } from "./app-data";
+import { handleWallAppDataRequest, requestWallId, wallDatabase } from "./walls";
+import { WALLS } from "../app/walls";
 import {
   handleWallPhotoRequest,
   WALL_PHOTO_PATH,
@@ -27,14 +29,21 @@ const worker: ExportedHandler<Env> = {
     }
 
     if (isAppDataPath(url.pathname)) {
-      return handleAppDataRequest(request, env.DB);
+      return handleWallAppDataRequest(request, env);
     }
 
     if (url.pathname === WALL_PHOTO_PATH) {
+      let wallId;
+      try {
+        wallId = requestWallId(request);
+      } catch {
+        return Response.json({ error: "Choose a valid wall." }, { status: 400 });
+      }
       const response = await handleWallPhotoRequest(
         request,
         env.WALL_PHOTOS,
-        env.DB,
+        wallDatabase(env, wallId),
+        wallId,
       );
       if (
         response.status !== 404 ||
@@ -47,7 +56,7 @@ const worker: ExportedHandler<Env> = {
         status: 307,
         headers: {
           "Cache-Control": "no-store",
-          Location: "/wall-default.webp",
+          Location: WALLS.find(wall => wall.id === wallId)!.defaultPhoto,
         },
       });
     }

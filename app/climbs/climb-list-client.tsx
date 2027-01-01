@@ -40,7 +40,7 @@ import type { SavedClimb } from "./saved-climbs";
 import { isClimbVisibleToProfile } from "./saved-climbs";
 import { loadClimbActivities } from "./send-api";
 import { loadSyncedClimbs } from "./synced-climbs";
-import { useActiveUser } from "../user-profile-provider";
+import { useActiveUser, useActiveWall } from "../user-profile-provider";
 import { isAdminUser } from "../user-access";
 import { useClimbLists } from "../lists/use-climb-lists";
 import { DEFAULT_CLIMB_FILTERS } from "./climb-filters";
@@ -147,6 +147,7 @@ export default function ClimbListClient({
   initialFilters: ClimbFilters;
 }) {
   const { profile, changeUser } = useActiveUser();
+  const wall = useActiveWall();
   const lists = useClimbLists(profile?.id, Boolean(initialFilters.listId));
   const selectedList = lists.lists.find(list => list.id === initialFilters.listId);
   const listUnavailable = Boolean(initialFilters.listId && (lists.error || (lists.ready && !selectedList)));
@@ -490,6 +491,7 @@ export default function ClimbListClient({
               <h1 id="climbs-heading">Climbs</h1>
               {profile?.softMode ? <span className="soft-mode-label">soft mode enabled</span> : null}
             </div>
+            <p className="active-wall-name">{wall.name}</p>
             <button
               aria-label={`Change user. Current user: ${profile?.name ?? "not selected"}`}
               className="user-switch-button"

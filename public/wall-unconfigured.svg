@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1086" height="1448" viewBox="0 0 1086 1448">
+  <rect width="1086" height="1448" fill="#f1f1ee"/>
+  <rect x="72" y="72" width="942" height="1304" rx="24" fill="none" stroke="#b5b5ad" stroke-width="3" stroke-dasharray="12 12"/>
+  <g fill="#55554e" text-anchor="middle" font-family="system-ui,sans-serif">
+    <text x="543" y="682" font-size="42" font-weight="600">No wall photo yet</text>
+    <text x="543" y="746" font-size="27">Upload a photo through Wall Setup</text>
+    <text x="543" y="790" font-size="27">to start marking holds.</text>
+  </g>
+</svg>

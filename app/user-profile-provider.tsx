@@ -27,6 +27,7 @@ import {
   type UserProfile,
 } from "./user-profile";
 import { THEME_COLORS, themeForProfile, type Theme } from "./theme-preference";
+import { WALLS, wallForProfile, type WallId } from "./walls";
 
 type UserProfileContextValue = {
   profile: UserProfile | null;
@@ -59,6 +60,10 @@ export function useActiveUser() {
   return value;
 }
 
+export function useActiveWall() {
+  return wallForProfile(useContext(UserProfileContext)?.profile);
+}
+
 export default function UserProfileProvider({
   children,
   initialProfile,
@@ -72,6 +77,7 @@ export default function UserProfileProvider({
   );
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState("");
+  const [selectedWallId, setSelectedWallId] = useState<WallId>(wallForProfile(initialProfile).id);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -93,17 +99,22 @@ export default function UserProfileProvider({
     }
 
     syncUserProfileCookie(savedProfile);
+    if (wallForProfile(savedProfile).id !== wallForProfile(initialProfile).id) {
+      window.location.replace("/climbs");
+      return () => controller.abort();
+    }
 
     queueMicrotask(() => {
       if (!isActive) return;
       activeProfile.current = savedProfile;
       setProfile(savedProfile);
+      setSelectedWallId(wallForProfile(savedProfile).id);
       setStatus("ready");
     });
 
     if (savedProfile) {
       const sessionProfile = savedProfile;
-      loadUserProfile(sessionProfile.id, controller.signal)
+      loadUserProfile(sessionProfile.id, controller.signal, wallForProfile(sessionProfile).id)
         .then((currentProfile) => {
           // A same-user mode change is also a new login: ignore older refreshes.
           if (!isActive || activeProfile.current !== sessionProfile) return;
@@ -128,7 +139,8 @@ export default function UserProfileProvider({
             current.name === refreshedProfile.name &&
             current.softMode === refreshedProfile.softMode &&
             current.blindMode === refreshedProfile.blindMode &&
-            current.darkMode === refreshedProfile.darkMode
+            current.darkMode === refreshedProfile.darkMode &&
+            current.wallId === refreshedProfile.wallId
               ? current
               : refreshedProfile,
           );
@@ -147,8 +159,7 @@ export default function UserProfileProvider({
         });
     }
 
-    function handleStorage(event: StorageEvent) {
-      if (event.key !== USER_PROFILE_KEY) return;
+    function syncStoredProfile() {
       let nextProfile: UserProfile | null;
       try {
         nextProfile = readUserProfile(window.localStorage);
@@ -156,16 +167,30 @@ export default function UserProfileProvider({
         nextProfile = null;
       }
       syncUserProfileCookie(nextProfile);
+      if (wallForProfile(nextProfile).id !== wallForProfile(activeProfile.current).id) {
+        window.location.replace("/climbs");
+        return;
+      }
       activeProfile.current = nextProfile;
       setProfile(nextProfile);
       setIsEditing(false);
     }
 
+    function handleStorage(event: StorageEvent) {
+      if (event.key === USER_PROFILE_KEY) syncStoredProfile();
+    }
+
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) syncStoredProfile();
+    }
+
     window.addEventListener("storage", handleStorage);
+    window.addEventListener("pageshow", handlePageShow);
     return () => {
       isActive = false;
       controller.abort();
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("pageshow", handlePageShow);
     };
   }, [initialProfile]);
 
@@ -185,6 +210,7 @@ export default function UserProfileProvider({
         ? document.activeElement
         : null;
     setName(profile ? formatUserLogin(profile) : "");
+    setSelectedWallId(wallForProfile(profile).id);
     setError("");
     setIsEditing(true);
   }
@@ -213,7 +239,8 @@ export default function UserProfileProvider({
     setIsSaving(true);
     setError("");
     try {
-      const nextProfile = await createUserProfile(name);
+      const nextProfile = await createUserProfile(name, selectedWallId);
+      const wallChanged = wallForProfile(nextProfile).id !== wallForProfile(profile).id;
       activeProfile.current = nextProfile;
       try {
         persistUserProfile(window.localStorage, nextProfile);
@@ -221,6 +248,10 @@ export default function UserProfileProvider({
         // Keep the selected profile for this session if storage is unavailable.
       }
       syncUserProfileCookie(nextProfile);
+      if (wallChanged) {
+        window.location.assign("/climbs");
+        return;
+      }
       setProfile(nextProfile);
       setIsEditing(false);
       restoreFocus();
@@ -256,6 +287,14 @@ export default function UserProfileProvider({
               type="text"
               value={name}
             />
+            <label htmlFor="user-wall-input">Wall</label>
+            <select
+              id="user-wall-input"
+              onChange={event => setSelectedWallId(event.target.value as WallId)}
+              value={selectedWallId}
+            >
+              {WALLS.map(wall => <option key={wall.id} value={wall.id}>{wall.name}</option>)}
+            </select>
             {error ? (
               <p className="form-error" role="alert">
                 {error}
@@ -292,6 +331,7 @@ export default function UserProfileProvider({
       <div
         aria-hidden={isGateOpen ? "true" : undefined}
         className="profile-app"
+        data-wall-id={wallForProfile(profile).id}
         data-hold-palette={accessibleHoldColors ? "accessible" : undefined}
         inert={isGateOpen ? true : undefined}
       >

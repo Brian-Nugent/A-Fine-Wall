@@ -53,3 +53,13 @@ test("preview deployment rejects missing bindings instead of falling back", () =
     assert.throws(() => getPreviewStorage(missingProduction), /verify Preview isolation/);
   }
 });
+
+test("every additional wall needs isolated preview storage, including automatically provisioned databases", () => {
+  const source = config();
+  source.d1_databases.push({ binding: "ERIC_DB", database_name: "eric-live" });
+  assert.throws(() => getPreviewStorage(source), /ERIC_DB database must be configured separately/);
+  source.previews.d1_databases.push({ binding: "ERIC_DB", database_name: "eric-test" });
+  assert.ok(getPreviewStorage(source));
+  source.previews.d1_databases[1].database_name = "eric-live";
+  assert.throws(() => getPreviewStorage(source), /separate from production/);
+});

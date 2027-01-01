@@ -7,6 +7,9 @@ The app runs at
 
 ## Features
 
+- Choose **Fine Wall** or **Wise Wall** alongside your name when signing in.
+  Click your username on the Climbs screen to change walls. Each wall has its
+  own profiles, climbs, sends, lists, photo, and hold markings.
 - Set and edit climbs against preset spots on the photo of the board.
 - Choose **Save as Draft** at the bottom of the climb details form to keep a
   climb visible only to your profile. Your drafts appear alongside published
@@ -100,7 +103,7 @@ npm run dev
 ```
 
 Open the local URL printed by Vinext. On first use, the app asks for a profile
-name before showing the climb list.
+name and wall before showing the climb list.
 
 The Cloudflare Vite plugin supplies local versions of the bindings declared in
 `wrangler.jsonc`; local development does not connect to production D1 or R2.
@@ -140,6 +143,34 @@ dependencies and updating `package-lock.json`.
 local setup.
 
 ## Data and Storage
+
+### Walls
+
+`app/walls.ts` defines stable wall IDs and display names. Changing a display
+name does not rename or move its data. Existing sessions and browser data
+continue to use Fine Wall by default.
+
+Fine Wall uses the existing `DB` binding. Wise Wall uses its own `ERIC_DB`
+database. Both use the same runtime schema initializer in `worker/app-data.ts`.
+The new binding intentionally has no database ID yet: Wrangler creates a
+separate local database during development and can automatically provision
+the production database on the first deployment. Record its assigned ID in
+`wrangler.jsonc` after provisioning. Preview Wise Wall storage uses the
+separate `a-fine-wall-eric-test-db` database name. The existing
+`db:migrate:remote` script retains Fine Wall's migration history; runtime
+schema changes must continue to support both database bindings.
+
+Photos share the R2 bucket with independent keys: Fine Wall retains
+`wall/current` and `wall/display/...`; Wise Wall uses `walls/eric/current`
+and `walls/eric/display/...`. Wise Wall starts without a photo or hold map.
+Sign in as Admin on that wall, open **Wall Setup**, upload its photo, and mark
+its holds. Fine Wall's photo is never used as Wise Wall's fallback image.
+
+All API requests and image URLs identify their wall. The active wall is saved
+with the browser session and server-rendering cookie. Device-local climb
+copies, list positions, and navigation snapshots use separate storage keys
+per wall. Switching walls reloads the Climbs screen to discard the previous
+wall's search, filters, and in-memory data.
 
 The D1 schema is defined in `db/schema.ts` and currently contains:
 

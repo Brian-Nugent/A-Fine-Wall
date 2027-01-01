@@ -1,4 +1,5 @@
 import type { UserProfile } from "../user-profile";
+import { wallForProfile } from "../walls";
 import {
   ClimbRequestError,
   loadClimbs,
@@ -29,7 +30,8 @@ function readBrowserClimbs(
   storage: Storage,
 ): AttributedSavedClimb[] {
   try {
-    const allStoredClimbs = readSavedClimbs(storage);
+    const wallId = wallForProfile(profile).id;
+    const allStoredClimbs = readSavedClimbs(storage, wallId);
     const storedClimbs = allStoredClimbs.filter(climb => isClimbVisibleToProfile(climb, profile.id));
     const attributedClimbs = storedClimbs.map((climb) =>
       attributeSavedClimb(climb, profile),
@@ -40,7 +42,7 @@ function readBrowserClimbs(
       )
     ) {
       const attributedById = new Map(attributedClimbs.map(climb => [climb.id, climb]));
-      persistSavedClimbs(storage, allStoredClimbs.map(climb => attributedById.get(climb.id) ?? climb));
+      persistSavedClimbs(storage, allStoredClimbs.map(climb => attributedById.get(climb.id) ?? climb), wallId);
     }
     return attributedClimbs;
   } catch {
@@ -53,11 +55,12 @@ export async function loadSyncedClimbs(
   storage: Storage,
   signal?: AbortSignal,
 ): Promise<SyncedClimbs> {
+  const wallId = wallForProfile(profile).id;
   const browserClimbs = readBrowserClimbs(profile, storage);
   let appClimbs: SavedClimb[];
 
   try {
-    appClimbs = (await loadClimbs(signal, profile.id)).filter(climb => isClimbVisibleToProfile(climb, profile.id));
+    appClimbs = (await loadClimbs(signal, profile.id, wallId)).filter(climb => isClimbVisibleToProfile(climb, profile.id));
   } catch (error) {
     if (signal?.aborted) throw error;
     return { climbs: browserClimbs, sharedUnavailable: true };
@@ -75,7 +78,7 @@ export async function loadSyncedClimbs(
   const migratedBrowserClimbs = new Map<string, SavedClimb>();
   let currentWallHolds: WallHold[] | null = null;
   try {
-    const wallMap = await loadWallHoldMap(signal);
+    const wallMap = await loadWallHoldMap(signal, wallId);
     currentWallHolds = wallMap.holds;
     const syncResults = await Promise.allSettled(
       browserOnlyClimbs.map((climb) =>
@@ -83,7 +86,7 @@ export async function loadSyncedClimbs(
           climb,
           wallMap.updatedAt,
           climb.profileId,
-          { signal },
+          { signal, wallId },
         ),
       ),
     );
@@ -103,7 +106,7 @@ export async function loadSyncedClimbs(
     }
     for (const climbId of deletedBrowserIds) {
       try {
-        removeSavedClimb(storage, climbId);
+        removeSavedClimb(storage, climbId, wallId);
       } catch {
         // The durable tombstone still prevents this copy from returning.
       }

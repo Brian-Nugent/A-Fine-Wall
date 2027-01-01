@@ -1,9 +1,10 @@
+import { wallFetch } from "../wall-request";
 import { isClimbList, type ClimbList } from "./climb-lists";
 
 type ListsResponse = { lists: ClimbList[]; list?: ClimbList };
 
 export async function requestLists(profileId: string, path = "", method = "GET", name?: string, signal?: AbortSignal): Promise<ListsResponse> {
-  const response = await fetch(`/api/lists${path}?profileId=${encodeURIComponent(profileId)}`, {
+  const response = await wallFetch(`/api/lists${path}?profileId=${encodeURIComponent(profileId)}`, {
     method, cache: "no-store", signal,
     ...(name === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }),
   });

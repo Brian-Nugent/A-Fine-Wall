@@ -28,5 +28,16 @@ export function getPreviewStorage(config) {
     throw new Error("Preview storage must be separate from production storage.");
   }
 
+  for (const production of config.d1_databases.filter(binding => binding.binding && binding.binding !== "DB")) {
+    const preview = config.previews.d1_databases.find(binding => binding.binding === production.binding);
+    if (!preview?.database_name) {
+      throw new Error(`Preview ${production.binding} database must be configured separately.`);
+    }
+    if (config.d1_databases.some(binding => binding.database_name === preview.database_name ||
+      (preview.database_id && binding.database_id === preview.database_id))) {
+      throw new Error("Preview storage must be separate from production storage.");
+    }
+  }
+
   return { database, photos };
 }

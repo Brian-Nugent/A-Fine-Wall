@@ -204,7 +204,8 @@ select {
   font-weight: 700;
 }
 
-.profile-form input {
+.profile-form input,
+.profile-form select {
   width: 100%;
   min-height: 3.5rem;
   padding: 0.8rem 0.95rem;
@@ -372,6 +373,10 @@ select:focus-visible {
   align-items: flex-end;
   justify-content: space-between;
   padding: 2rem 1.25rem 1rem;
+}
+
+.section-heading .active-wall-name {
+  margin-top: 0.35rem;
 }
 
 .section-heading h1,

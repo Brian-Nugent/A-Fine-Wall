@@ -92,12 +92,12 @@ test("dims outside selected hold boundaries without rendering a second photo", (
   assert.match(html, /fill="black" fill-opacity="0.4"/);
   assert.equal((html.match(/<img\b/g) ?? []).length, 1);
   assert.doesNotMatch(html, /<image\b/);
-  assert.match(html, /src="\/api\/wall-photo\?view=display"/);
+  assert.match(html, /src="\/api\/wall-photo\?view=display&amp;wall=fine"/);
   assert.match(html, /<svg aria-hidden="true" focusable="false"/);
   const plain = renderToStaticMarkup(createElement(WallPhoto, { alt: "Wall" }));
   assert.doesNotMatch(plain, /wall-hold-highlights|<mask|wall-photo--masked/);
   const original = renderToStaticMarkup(createElement(WallPhoto, { alt: "Wall", original: true }));
-  assert.match(original, /src="\/api\/wall-photo"/);
+  assert.match(original, /src="\/api\/wall-photo\?wall=fine"/);
 });
 
 test("each wall photo has its own highlight mask", () => {

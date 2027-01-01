@@ -1131,7 +1131,7 @@ test("renders the climb filter controls and applies URL filters", async () => {
   assert.equal(response.status, 200);
   html = await response.text();
   assert.match(html, /<h1 id="hold-filter-heading">Choose holds<\/h1>/);
-  assert.match(html, /src="\/api\/wall-photo\?view=display"/);
+  assert.match(html, /src="\/api\/wall-photo\?view=display&amp;wall=fine"/);
   assert.match(html, /Loading hold spots/);
   assert.match(html, />Done<\/a>/);
 });
@@ -1846,7 +1846,7 @@ test("renders the climb setter with the wall and selectable holds", async () => 
   assert.match(html, /Tap a hold for a blue circle/);
   assert.match(html, /again for a yellow foothold/);
   assert.match(html, /A fifth tap clears it/);
-  assert.match(html, /src="\/api\/wall-photo\?view=display"/);
+  assert.match(html, /src="\/api\/wall-photo\?view=display&amp;wall=fine"/);
   assert.doesNotMatch(html, /href="\/wall-photo"/);
   assert.match(html, /Loading hold spots/);
   assert.match(html, /class="wall-hold-choice-layer"/);
@@ -2078,7 +2078,7 @@ test("preloads a selected saved climb before rendering its page", async () => {
   assert.match(pageSource, /await loadSavedClimbForPage\(climbId, requestHeaders\.get\("cookie"\)\)/);
   assert.match(pageSource, /initialClimb=\{initialClimb\}/);
   assert.match(loaderSource, /handleAppDataRequest\(/);
-  assert.match(loaderSource, /getD1Database\(\)/);
+  assert.match(loaderSource, /getD1Database\(/);
   assert.match(detailSource, /useState<[^>]+>\(\s*initialClimb/);
   assert.doesNotMatch(detailSource, /Loading climb(?:&hellip;|\.\.\.)/i);
 });

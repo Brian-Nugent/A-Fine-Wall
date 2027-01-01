@@ -33,7 +33,7 @@ import {
   type WallHold,
   type WallHoldMap,
 } from "../climbs/wall-holds";
-import { useActiveUser } from "../user-profile-provider";
+import { useActiveUser, useActiveWall } from "../user-profile-provider";
 import { canManageClimb, isAdminUser } from "../user-access";
 import WallPhoto from "../climbs/wall-photo";
 import HoldOutlines from "../climbs/hold-outlines";
@@ -104,6 +104,7 @@ function makeClimbId() {
 
 export default function SetClimbPage() {
   const { profile, holdColorNames } = useActiveUser();
+  const wall = useActiveWall();
   const footholdArticle = holdColorNames.foot === "orange" ? "an" : "a";
   const holdRoleAccessibleLabels: Record<SavedHoldRole, string> = {
     hand: "Blue climbing hold",
@@ -545,7 +546,7 @@ export default function SetClimbPage() {
               return hold ? [{ ...hold, ...selection }] : [];
             })} />
             <figcaption className="sr-only">
-              {`Preset hold spots on A Fine Wall. Choose blue climbing holds, optional ${holdColorNames.foot} footholds, one or more ${holdColorNames.start} start holds, and one or more red finish holds.`}
+              {`Preset hold spots on ${wall.name}. Choose blue climbing holds, optional ${holdColorNames.foot} footholds, one or more ${holdColorNames.start} start holds, and one or more red finish holds.`}
             </figcaption>
           </figure>
 

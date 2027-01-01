@@ -196,7 +196,7 @@ test("client reads identify the viewer, writes carry draft status, and browser f
   await loadClimb(draft.id, undefined, alice.id);
   await saveClimb(draft, 42, alice.id);
   await updateClimb({ ...draft, isDraft: false }, 42, alice.id);
-  for (const request of requests.slice(0, 2)) assert.equal(request.headers[ACTIVE_USER_PROFILE_HEADER], alice.id);
+  for (const request of requests.slice(0, 2)) assert.equal(new Headers(request.headers).get(ACTIVE_USER_PROFILE_HEADER), alice.id);
   assert.equal(JSON.parse(requests[2].body).climb.isDraft, true);
   assert.equal(JSON.parse(requests[2].body).climb.draftOwnerId, undefined);
   assert.equal(JSON.parse(requests[3].body).isDraft, false);
