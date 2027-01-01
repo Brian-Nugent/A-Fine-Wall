@@ -845,6 +845,10 @@ test("renders the shared-climb shell without prototype climbs", async () => {
   assert.match(html, />Set Climb<\/a>/i);
   assert.match(html, /href="\/climbs\/filter"/i);
   assert.match(html, /role="search"/i);
+  const luckyButton = html.match(/<button[^>]*class="secondary-button lucky-climb-button"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+  assert.match(luckyButton, /I(?:&#x27;|&#39;|')m Feeling Lucky/);
+  assert.match(luckyButton, /disabled=""/);
+  assert.ok(html.indexOf('class="lucky-climb-action"') < html.indexOf('role="search"'));
   assert.match(html, /<label[^>]*for="climb-search-input"[^>]*>\s*Search climbs by name\s*<\/label>/i);
   assert.match(html, /<input[^>]*id="climb-search-input"[^>]*placeholder="Search climbs"[^>]*type="search"/i);
   assert.match(html, /Loading climbs/);

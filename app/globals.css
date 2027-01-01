@@ -496,6 +496,20 @@ select:focus-visible {
   color: var(--ink);
 }
 
+.lucky-climb-action {
+  padding: 0 1.25rem 1rem;
+}
+
+.secondary-button.lucky-climb-button {
+  width: 100%;
+  min-height: 3.25rem;
+}
+
+.lucky-climb-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .climb-search {
   padding: 0 1.25rem 1.25rem;
 }
