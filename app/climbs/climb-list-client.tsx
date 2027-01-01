@@ -157,6 +157,7 @@ export default function ClimbListClient({
   );
   const [sharedLoadFailed, setSharedLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isChoosingClimb, setIsChoosingClimb] = useState(false);
   const [returnPosition, setReturnPosition] = useState<ClimbListPosition | null>(null);
   const hasRestoredPosition = useRef(false);
   const serializedFilters = serializeClimbFilters(initialFilters);
@@ -177,6 +178,7 @@ export default function ClimbListClient({
       queueMicrotask(() => {
         if (!active) return;
         hasRestoredPosition.current = false;
+        setIsChoosingClimb(false);
         setReturnPosition(position);
         if (position || resetSearch) setSearchQuery(position?.searchQuery ?? "");
       });
@@ -377,11 +379,13 @@ export default function ClimbListClient({
     } finally {
       if (refreshController.current === controller) refreshController.current = null;
     }
-  }, [profile]);
+  }, [profile, setRefreshError, setSavedClimbs, setSharedLoadFailed, setActivityState]);
   const { pageRef, pullDistance, isRefreshing } = usePullToRefresh(
     refreshClimbs, Boolean(profile) && !isLoadingClimbs && activityStatus !== "loading",
   );
   const showRefreshIndicator = isRefreshing || pullDistance > 0;
+  const canChooseClimb = Boolean(profile) && !isLoadingClimbs && !isRefreshing &&
+    !isChoosingClimb && !listUnavailable && !activityOptionsUnavailable && visibleClimbs > 0;
 
   useEffect(() => {
     if (
@@ -397,7 +401,7 @@ export default function ClimbListClient({
     return () => cancelAnimationFrame(frame);
   }, [returnPosition, profile?.id, serializedFilters, searchQuery, isLoadingClimbs, activityStatus]);
 
-  function rememberClimbOrder(event: ReactMouseEvent<HTMLAnchorElement>, reference: ClimbReference) {
+  function rememberClimbOrder(event: ReactMouseEvent<HTMLElement>, reference: ClimbReference) {
     if (!profile || isLoadingClimbs || activityOptionsUnavailable) return;
 
     writeSessionClimbNavigationSnapshot(
@@ -413,9 +417,18 @@ export default function ClimbListClient({
         searchQuery,
         reference,
         scrollY: window.scrollY,
-        rowTop: event.currentTarget.getBoundingClientRect().top,
+        rowTop: document.getElementById(climbListRowId(reference))?.getBoundingClientRect().top ?? event.currentTarget.getBoundingClientRect().top,
       });
     }
+  }
+
+  function openLuckyClimb(event: ReactMouseEvent<HTMLButtonElement>) {
+    if (!canChooseClimb) return;
+    const selected = searchedClimbs[Math.floor(Math.random() * searchedClimbs.length)];
+    if (!selected) return;
+    setIsChoosingClimb(true);
+    rememberClimbOrder(event, selected.reference);
+    window.location.assign(selected.href);
   }
 
   function reloadClimbList(event: ReactMouseEvent<HTMLAnchorElement>) {
@@ -527,6 +540,19 @@ export default function ClimbListClient({
 
         {initialFilters.listId ? <div className="active-list-heading"><strong>{selectedList?.name ?? "Saved list"}</strong><a href="/lists">My Lists</a><a href="/climbs">All Climbs</a></div> : null}
         {listUnavailable ? <div className="climb-sync-notice" role="alert">{lists.error || "This list is not available for your current user."} {lists.error ? <button className="text-button" onClick={lists.reload} type="button">Retry</button> : null}</div> : null}
+
+        <div className="lucky-climb-action">
+          <button
+            aria-busy={isChoosingClimb || undefined}
+            aria-describedby="climb-search-results"
+            className="secondary-button lucky-climb-button"
+            disabled={!canChooseClimb}
+            onClick={openLuckyClimb}
+            type="button"
+          >
+            {isChoosingClimb ? "Opening climb…" : "I'm Feeling Lucky"}
+          </button>
+        </div>
 
         <div aria-label="Search climbs" className="climb-search" role="search">
           <label className="sr-only" htmlFor="climb-search-input">
